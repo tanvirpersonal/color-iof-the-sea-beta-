@@ -56,7 +56,7 @@ func attach(icons: Control) -> void:
 
 func say(text: String) -> void:
 	if _icons:
-		_icons.pulse(text.begins_with("Crunch"))
+		_icons.pulse(text.begins_with("Crunch"), text)
 
 func is_open() -> bool:
 	return panel.visible or chart.visible

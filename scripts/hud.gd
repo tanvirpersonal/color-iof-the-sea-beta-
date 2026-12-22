@@ -11,8 +11,11 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-func pulse(hurt: bool) -> void:
-	_pulse = 1.6
+var _note := ""
+
+func pulse(hurt: bool, text: String) -> void:
+	_note = text
+	_pulse = 3.0
 	_hurt = hurt
 
 func set_prompt(text: String, usable: bool) -> void:
@@ -192,5 +195,7 @@ func _draw() -> void:
 		var fade := minf(_pulse, 1.0)
 		if _hurt:
 			draw_rect(Rect2(Vector2.ZERO, size), Color(0.9, 0.1, 0.05, fade * 0.25))
-		else:
-			Icons.draw(self, "star", Vector2(size.x / 2.0, size.y * 0.3), 30.0 + (1.6 - _pulse) * 18.0, Color(1, 0.85, 0.35, fade))
+		# A small note near the top says what happened
+		var wide := ThemeDB.fallback_font.get_string_size(_note, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 28.0
+		_chip(Rect2(size.x / 2.0 - wide / 2.0, 24, wide, 32), Color(CHIP, CHIP.a * fade))
+		_text(Vector2(size.x / 2.0, 46), _note, 16, Color(1, 0.92, 0.7, fade), true)
