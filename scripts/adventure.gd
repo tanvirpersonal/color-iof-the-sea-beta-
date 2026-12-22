@@ -373,26 +373,28 @@ func buy_ship(id: String) -> void:
 # ---- chart and pause ----
 
 func open_chart() -> void:
+	var places := {}
+	for data in nearby(3):
+		places[Game.key_text(data.key)] = data
+	# Far places stay on the chart once found, mapped or part of a voyage
+	for id in game.data.found.keys() + game.data.maps + ([game.data.mission.key] if not game.data.mission.is_empty() else []):
+		places[id] = main._islands.info(Game.text_key(id))
 	var points := []
-	var ids: Array = game.data.found.keys()
-	for id in game.data.maps:
-		if not ids.has(id):
-			ids.append(id)
-	if not game.data.mission.is_empty() and not ids.has(game.data.mission.key):
-		ids.append(game.data.mission.key)
-	for id in ids:
-		var data: Dictionary = main._islands.info(Game.text_key(id))
-		var color := Color(0.1, 0.3, 0.12)
-		var label: String = data.name
-		if game.data.maps.has(id):
-			color = Color(0.75, 0.05, 0.05)
-			label = "X treasure: " + data.name
-		elif game.data.looted.has(id):
-			color = Color(0.4, 0.35, 0.3)
-		if game.data.mission.get("key") == id:
-			color = Color(0.1, 0.15, 0.7)
+	for id in places:
+		var data: Dictionary = places[id]
+		var mapped: bool = game.data.maps.has(id)
+		var known: bool = mapped or game.data.found.has(id) or data.kind == "port"
+		var note := ""
+		if game.data.looted.has(id):
+			note += " (searched)"
+		if game.data.summits.has(id):
+			note += " (summit)"
+		if game.data.coins.has(id):
+			note += " %d coins" % int(game.data.coins[id])
 		var to: Vector3 = data.pos - main._ship.position
-		points.append([Vector2(to.x, to.z), label, color])
+		var coast: PackedVector2Array = PackedVector2Array() if data.kind == "derelict" else main._islands.outline(data)
+		points.append({"at": Vector2(to.x, to.z), "name": data.name, "kind": data.kind, "known": known,
+			"mapped": mapped, "note": note, "coast": coast})
 	main._ui.show_chart(points, main._ship.heading)
 
 func open_pause() -> void:

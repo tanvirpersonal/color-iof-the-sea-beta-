@@ -95,15 +95,74 @@ func show_chart(points: Array, heading: float) -> void:
 # North is up, the ship is in the middle
 func _draw_chart() -> void:
 	var mid := chart.size / 2.0
-	var half := minf(chart.size.x, chart.size.y) * 0.45
-	chart.draw_rect(Rect2(mid - Vector2(half * 1.4, half), Vector2(half * 2.8, half * 2.0)), Color(0.72, 0.62, 0.42, 0.96))
+	var half := minf(chart.size.x / 2.9, chart.size.y * 0.47)
+	var sheet := Rect2(mid - Vector2(half * 1.4, half), Vector2(half * 2.8, half * 2.0))
+	var ink := Color(0.22, 0.13, 0.05)
+	var faint := Color(ink, 0.16)
 	var font := ThemeDB.fallback_font
-	var ink := Color(0.15, 0.08, 0.03)
-	chart.draw_string(font, mid + Vector2(-half * 1.35, -half + 26), "SEA CHART (N is up)", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, ink)
+	chart.draw_rect(sheet.grow(8), Color(0.24, 0.14, 0.07))
+	chart.draw_rect(sheet, Color(0.83, 0.73, 0.52))
+	var scale := half / 650.0  # 650 m from the ship to the top edge
+	for i in range(-5, 6):
+		var x := mid.x + i * 250.0 * scale
+		var y := mid.y + i * 250.0 * scale
+		if x > sheet.position.x and x < sheet.end.x:
+			chart.draw_line(Vector2(x, sheet.position.y), Vector2(x, sheet.end.y), faint, 1.0)
+		if y > sheet.position.y and y < sheet.end.y:
+			chart.draw_line(Vector2(sheet.position.x, y), Vector2(sheet.end.x, y), faint, 1.0)
+	var found := 0
+	var taken: Array[Rect2] = []  # labels already written, so names never overlap
+	var labels := []  # written after every island, so no coast covers a name
 	for point in _points:
-		var p: Vector2 = mid + point[0] * 0.13
-		p = p.clamp(mid - Vector2(half * 1.3, half - 30), mid + Vector2(half * 1.2, half - 10))
-		chart.draw_circle(p, 6, point[2])
-		chart.draw_string(font, p + Vector2(9, 5), point[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, ink)
+		if point.known:
+			found += 1
+		var p: Vector2 = mid + point.at * scale
+		var inside := sheet.grow(-34.0).has_point(p)
+		# Unknown places far off are not shown; known ones are held at the edge
+		if not inside and not point.known:
+			continue
+		p = p.clamp(sheet.position + Vector2(20, 44), sheet.end - Vector2(150, 40))  if not inside else p
+		if not point.known:
+			chart.draw_circle(p, 13, Color(ink, 0.2))
+			chart.draw_string(font, p + Vector2(-5, 7), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, ink)
+			continue
+		if inside and point.coast.size() > 2:
+			var shore := PackedVector2Array()
+			var land := PackedVector2Array()
+			for c in point.coast:
+				shore.append(p + c * scale)
+				land.append(p + c * scale * 0.65)
+			chart.draw_colored_polygon(shore, Color(0.93, 0.85, 0.62))
+			chart.draw_colored_polygon(land, Color(0.42, 0.52, 0.27))
+			shore.append(shore[0])
+			chart.draw_polyline(shore, ink, 1.5, true)
+		var red := Color(0.7, 0.05, 0.05)
+		if point.mapped:
+			chart.draw_line(p - Vector2(8, 8), p + Vector2(8, 8), red, 4.0)
+			chart.draw_line(p - Vector2(8, -8), p + Vector2(8, -8), red, 4.0)
+		elif point.kind == "port":
+			chart.draw_circle(p, 7, red)
+		elif point.kind != "island":
+			chart.draw_circle(p, 4, ink)
+		var box := Rect2(p + Vector2(11, -18), Vector2(font.get_string_size(point.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x, 34))
+		while taken.any(func(other): return other.intersects(box)):
+			box.position.y += 8.0
+		taken.append(box)
+		p.y = box.position.y + 18.0
+		var far := "%d m%s" % [int(point.at.length()), point.note]
+		labels.append([p, point.name, far])
+	for label in labels:
+		chart.draw_string(font, label[0] + Vector2(11, -4), label[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, ink)
+		chart.draw_string(font, label[0] + Vector2(11, 12), label[2], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(ink, 0.8))
 	var dir := Vector2(-sin(_heading), -cos(_heading))
-	chart.draw_colored_polygon(PackedVector2Array([mid + dir * 14, mid + dir.rotated(2.5) * 10, mid + dir.rotated(-2.5) * 10]), Color(0.6, 0.05, 0.05))
+	chart.draw_colored_polygon(PackedVector2Array([mid + dir * 16, mid + dir.rotated(2.5) * 11, mid + dir.rotated(-2.5) * 11]), Color(0.6, 0.05, 0.05))
+	var rose := Vector2(sheet.end.x - 56, sheet.position.y + 62)
+	for i in 4:
+		var d := Vector2.UP.rotated(i * PI / 2.0)
+		chart.draw_colored_polygon(PackedVector2Array([rose + d * 34, rose + d.orthogonal() * 6, rose - d.orthogonal() * 6]), Color(0.6, 0.05, 0.05) if i == 0 else ink)
+	chart.draw_string(font, rose + Vector2(-6, -38), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, ink)
+	chart.draw_string(font, sheet.position + Vector2(16, 30), "SEA CHART   %d places known" % found, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, ink)
+	chart.draw_string(font, Vector2(sheet.position.x + 16, sheet.end.y - 14), "red dot: port    X: treasure    ?: not yet found", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, ink)
+	var bar := Vector2(sheet.end.x - 30 - 250.0 * scale, sheet.end.y - 18)
+	chart.draw_line(bar, bar + Vector2(250.0 * scale, 0), ink, 4.0)
+	chart.draw_string(font, bar + Vector2(0, -8), "250 m", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, ink)

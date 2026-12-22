@@ -307,6 +307,19 @@ func _scatter(island: Node3D, rng: RandomNumberGenerator, mesh: Mesh, tries: int
 	node.multimesh = mm
 	island.add_child(node)
 
+# The real coastline, as points around the island centre (for the maps)
+func outline(data: Dictionary) -> PackedVector2Array:
+	if not data.has("coast"):
+		var points := PackedVector2Array()
+		for i in 28:
+			var dir := Vector2.from_angle(i * TAU / 28.0)
+			var d: float = data.radius * 1.6
+			while d > 3.0 and height(data, dir.x * d, dir.y * d) < 0.0:
+				d -= 2.0
+			points.append(dir * d)
+		data.coast = points
+	return data.coast
+
 # Sandy point where the boat lands, coming in along a direction from the island centre
 func beach(data: Dictionary, dir: Vector2) -> Vector3:
 	var d: float = data.radius * 1.6

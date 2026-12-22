@@ -110,8 +110,16 @@ func _minimap(mid: Vector2, ship, places: Array, target: Dictionary) -> void:
 		var size_ := maxf(data.radius * r / RANGE, 3.0)
 		if rel.length() + size_ > r:
 			continue
-		draw_circle(mid + rel, size_ * 1.15, Color(0.82, 0.74, 0.5))
-		draw_circle(mid + rel, size_ * 0.85, Color(0.27, 0.5, 0.22))
+		var shore := PackedVector2Array()
+		var land := PackedVector2Array()
+		if data.kind == "derelict":
+			draw_circle(mid + rel, 3.0, Color(0.7, 0.7, 0.75))
+			continue
+		for c in main._islands.outline(data):
+			shore.append(mid + rel + c * (r / RANGE))
+			land.append(mid + rel + c * (r / RANGE) * 0.65)
+		draw_colored_polygon(shore, Color(0.82, 0.74, 0.5))
+		draw_colored_polygon(land, Color(0.27, 0.5, 0.22))
 	if target:
 		var to := Vector2(target.pos.x - ship.position.x, target.pos.z - ship.position.z) * (r / RANGE)
 		var mark := mid + to.limit_length(r - 10.0)
