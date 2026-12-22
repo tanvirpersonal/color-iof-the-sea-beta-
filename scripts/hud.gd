@@ -93,7 +93,7 @@ func _sky_chips(at: Vector2) -> void:
 	_text(at + Vector2(50, 21), part, 16)
 	_text(at + Vector2(50, 40), "%02d:%02d" % [int(hour), int(fposmod(hour, 1.0) * 60.0)], 16)
 	var storm: float = main._weather.storm
-	var sky := "Storm" if storm > 0.7 else ("Light Rain" if storm > 0.25 else "Clear")
+	var sky: String = main._weather.state
 	_chip(Rect2(at + Vector2(0, 56), Vector2(150, 36)))
 	draw_circle(at + Vector2(20, 76), 7.0, Color(0.85, 0.88, 0.92))
 	draw_circle(at + Vector2(30, 72), 9.0, Color(0.85, 0.88, 0.92))

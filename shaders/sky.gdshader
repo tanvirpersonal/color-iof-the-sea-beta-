@@ -1,6 +1,9 @@
 shader_type sky;
 
 uniform float storm = 0.0;
+uniform float cloudiness = 0.2;
+uniform float mist = 0.0;
+uniform float rainbow = 0.0;
 uniform float flash = 0.0;
 uniform float night = 0.0;
 uniform float dusk = 0.0;
@@ -33,9 +36,16 @@ void sky() {
 	col += vec3(0.9, 0.32, 0.12) * dusk * pow(s, 4.0) * (1.0 - up) * (1.0 - storm);
 	col += vec3(0.55, 0.12, 0.25) * dusk * exp(-up * 7.0) * 0.35 * (1.0 - storm);
 
+	// Cloud layer: warped noise gives ragged edges, a second look towards the sun gives volume
 	vec2 uv = EYEDIR.xz / (up + 0.12) * 0.12 + cloud_time * vec2(0.004, 0.0015);
-	float n = texture(cloud_noise, uv).r * 0.65 + texture(cloud_noise, uv * 2.7 + 0.3).r * 0.35;
-	float cover = smoothstep(mix(0.58, 0.12, storm), mix(0.85, 0.62, storm), n) * smoothstep(0.0, 0.1, up);
+	vec2 warp = vec2(texture(cloud_noise, uv * 1.7).r, texture(cloud_noise, uv * 1.7 + 0.5).r) - 0.5;
+	uv += warp * 0.12;
+	float n = texture(cloud_noise, uv).r * 0.55 + texture(cloud_noise, uv * 2.7 + 0.3).r * 0.3 + texture(cloud_noise, uv * 7.0).r * 0.15;
+	float edge = mix(0.72, 0.16, cloudiness);
+	float cover = smoothstep(edge, edge + 0.28, n) * smoothstep(0.0, 0.1, up);
+	vec2 sunward = uv + l.xz * 0.035;
+	float thick = texture(cloud_noise, sunward).r * 0.55 + texture(cloud_noise, sunward * 2.7 + 0.3).r * 0.3 + texture(cloud_noise, sunward * 7.0).r * 0.15;
+	float shade = clamp((thick - n) * 6.0 + smoothstep(edge, edge + 0.55, n) * 0.6, 0.0, 1.0);
 	float clear = (1.0 - cover) * (1.0 - storm);
 
 	if (night > 0.01) {
@@ -62,7 +72,19 @@ void sky() {
 	lit = mix(lit, vec3(0.95, 0.42, 0.32), dusk * 0.6);
 	vec3 cloud = mix(lit, horizon_color * 0.25, clamp(storm * 1.2 * n + storm * 0.3, 0.0, 1.0));
 	cloud += vec3(0.3, 0.4, 0.6) * pow(s, 30.0) * night * 0.5 * (1.0 - storm);
-	col = mix(col, cloud, cover * mix(1.0, 0.75, night * (1.0 - storm)));
+	cloud *= 1.0 - shade * 0.42; // shaded undersides
+	cloud += horizon_color * pow(s, 8.0) * (1.0 - smoothstep(edge, edge + 0.3, n)) * 0.6 * (1.0 - storm); // bright rims near the sun
+	col = mix(col, cloud, cover * mix(0.97, 0.75, night * (1.0 - storm)));
+
+	// Rainbow opposite the sun
+	if (rainbow > 0.01) {
+		vec3 anti = normalize(vec3(-l.x, -0.25, -l.z));
+		float t = (acos(clamp(dot(EYEDIR, anti), -1.0, 1.0)) - 0.70) / 0.07;
+		if (t > 0.0 && t < 1.0) {
+			vec3 hue = clamp(abs(mod((1.0 - t) * 4.5 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+			col += hue * sin(t * 3.14159) * 0.22 * rainbow * smoothstep(0.0, 0.08, up);
+		}
+	}
 
 	// Forked lightning
 	if (flash > 0.05 && bolt > 0.0) {
@@ -71,5 +93,7 @@ void sky() {
 		float d = abs(x - jag);
 		col += vec3(0.7, 0.75, 1.0) * (smoothstep(0.006, 0.0, d) * 3.0 + exp(-d * 30.0) * 0.35) * flash * step(up, 0.5);
 	}
+	// Sea mist swallows the horizon
+	col = mix(col, horizon_color, mist * (1.0 - smoothstep(0.0, 0.45, up)));
 	COLOR = col + vec3(0.45, 0.5, 0.7) * flash * (0.2 + cover * n);
 }

@@ -6,13 +6,16 @@ const DAY := 420.0  # seconds for a full day and night
 static var clock := 0.72  # 0 midnight, 0.25 sunrise, 0.5 noon, 0.75 sunset
 static var wind_angle := 0.6
 static var wind_power := 0.4
+static var base_wind := 0.3  # set by the weather
 static var _t := 0.0
 
 static func update(delta: float, storm: float) -> void:
 	_t += delta
 	clock = fposmod(clock + delta / DAY, 1.0)
 	wind_angle = 0.6 + sin(_t * 0.013) * 1.4 + sin(_t * 0.031) * 0.5
-	wind_power = clampf(0.35 + storm * 0.65 + sin(_t * 0.7) * 0.06 * (1.0 + storm * 3.0), 0.1, 1.0)
+	# Gusts: two slow rhythms, stronger in rough weather
+	var gust := sin(_t * 0.7) * 0.6 + sin(_t * 1.9 + 1.0) * 0.4
+	wind_power = clampf(base_wind + gust * 0.06 * (1.0 + storm * 2.5), 0.1, 1.0)
 
 # Direction the wind blows towards
 static func wind() -> Vector3:

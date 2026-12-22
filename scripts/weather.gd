@@ -1,7 +1,27 @@
 extends Node3D
-# Storm cycle, rain, lightning and sound. Keys: 1 calm, 2 rain, 3 storm, 0 automatic.
+# Weather engine: states that follow one another naturally, each part changing at its own pace.
+# Keys: 1 clear, 2 rain, 3 storm, 4 fog, 0 automatic.
 
 const RATE := 22050
+
+# storm = darkness of the sky and sea, then cloud cover, rainfall, mist, wind strength
+const STATES := {
+	"Clear": {"storm": 0.0, "cloud": 0.15, "rain": 0.0, "fog": 0.0, "wind": 0.3, "next": ["Clear", "Cloudy", "Cloudy", "Fog"]},
+	"Cloudy": {"storm": 0.08, "cloud": 0.55, "rain": 0.0, "fog": 0.0, "wind": 0.45, "next": ["Clear", "Clear", "Overcast"]},
+	"Overcast": {"storm": 0.3, "cloud": 0.95, "rain": 0.0, "fog": 0.1, "wind": 0.55, "next": ["Cloudy", "Drizzle", "Rain"]},
+	"Drizzle": {"storm": 0.35, "cloud": 0.9, "rain": 0.2, "fog": 0.35, "wind": 0.4, "next": ["Overcast", "Cloudy", "Rain"]},
+	"Rain": {"storm": 0.58, "cloud": 1.0, "rain": 0.65, "fog": 0.3, "wind": 0.65, "next": ["Drizzle", "Overcast", "Storm"]},
+	"Storm": {"storm": 1.0, "cloud": 1.0, "rain": 1.0, "fog": 0.4, "wind": 1.0, "next": ["Rain", "Rain", "Overcast"]},
+	"Fog": {"storm": 0.05, "cloud": 0.4, "rain": 0.0, "fog": 1.0, "wind": 0.12, "next": ["Clear", "Cloudy"]}}
+# Seconds for a full change: clouds gather first, rain follows, the sea is slowest
+const PACE := {"cloud": 18.0, "storm": 25.0, "rain": 14.0, "fog": 30.0, "wind": 16.0, "sea": 45.0}
+
+var state := "Clear"
+var cloud := 0.15
+var rain := 0.0
+var fog := 0.0
+var sea := 0.0
+var rainbow := 0.0
 
 var storm := 0.0
 var flash := 0.0
@@ -38,21 +58,27 @@ func _ready() -> void:
 
 func hold(level: float) -> void:
 	_auto = false
-	_target = level
-	storm = level
+	_enter("Clear" if level < 0.3 else ("Rain" if level < 0.8 else "Storm"))
+	for key in ["storm", "cloud", "rain", "fog"]:
+		set(key, STATES[state][key])
+	sea = storm
 
 func release() -> void:
 	_auto = true
 	_next_change = 30.0
-	_target = 0.0
 
 func cycle() -> void:
-	var levels := [0.0, 0.55, 1.0]
-	var next := 0 if _auto else levels.find(_target) + 1
-	if next >= levels.size():
+	var names := STATES.keys()
+	var next := 0 if _auto else names.find(state) + 1
+	if next >= names.size():
 		release()
 	else:
-		_set_target(levels[next])
+		_auto = false
+		_enter(names[next])
+
+func _enter(name: String) -> void:
+	state = name
+	_target = STATES[name].storm
 
 func is_auto() -> bool:
 	return _auto
@@ -63,30 +89,33 @@ func target() -> float:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event.is_pressed():
 		return
-	match event.physical_keycode:
-		KEY_1: _set_target(0.0)
-		KEY_2: _set_target(0.55)
-		KEY_3: _set_target(1.0)
-		KEY_0: _auto = true
-
-func _set_target(level: float) -> void:
-	_auto = false
-	_target = level
+	var pick: String = {KEY_1: "Clear", KEY_2: "Rain", KEY_3: "Storm", KEY_4: "Fog"}.get(event.physical_keycode, "")
+	if pick:
+		_auto = false
+		_enter(pick)
+	elif event.physical_keycode == KEY_0:
+		_auto = true
 
 func update(delta: float, center: Vector3) -> void:
 	if _auto:
 		_next_change -= delta
 		if _next_change <= 0.0:
-			_target = [0.0, 0.0, 0.55, 1.0].pick_random()
-			_next_change = randf_range(50.0, 100.0)
-	storm = move_toward(storm, _target, delta / 12.0)
-	Waves.storm = storm
+			_enter(STATES[state].next.pick_random())
+			_next_change = randf_range(45.0, 90.0)
+	var goal: Dictionary = STATES[state]
+	for key in ["storm", "cloud", "rain", "fog"]:
+		set(key, move_toward(get(key), goal[key], delta / PACE[key]))
+	sea = move_toward(sea, goal.storm, delta / PACE.sea)
+	Nature.base_wind = move_toward(Nature.base_wind, goal.wind, delta / PACE.wind)
+	Waves.storm = sea
+	# A rainbow shows for a while when the rain clears
+	var clearing: bool = rain > 0.03 and goal.rain < rain and cloud < 0.97
+	rainbow = move_toward(rainbow, 1.0 if clearing else 0.0, delta / (6.0 if clearing else 30.0))
 
-	var rain := smoothstep(0.25, 0.7, storm)
 	_rain.position = center + Vector3(0, 22, 0)
 	_rain.emitting = rain > 0.01
 	_rain.amount_ratio = maxf(rain, 0.01)
-	_rain_mat.direction = (Nature.wind() * 0.6 * storm + Vector3.DOWN).normalized()
+	_rain_mat.direction = (Nature.wind() * 0.7 * Nature.wind_power + Vector3.DOWN).normalized()
 
 	_time += delta
 	_splash.position = Vector3(center.x, 0, center.z)
@@ -104,11 +133,13 @@ func update(delta: float, center: Vector3) -> void:
 
 	_strike_age += delta
 	_next_strike -= delta
-	if storm > 0.75 and _next_strike <= 0.0:
+	if storm > 0.85 and _next_strike <= 0.0:
 		_strike_age = 0.0
 		bolt = randf_range(0.05, 1.0)
 		_next_strike = randf_range(4.0, 14.0)
-		_thunder_in = randf_range(0.5, 2.5)
+		var metres := randf_range(150.0, 1700.0)
+		_thunder_in = metres / 343.0
+		_thunder.volume_db = linear_to_db(clampf(1.2 - metres / 2000.0, 0.2, 1.0))
 	# Two quick flickers
 	flash = exp(-_strike_age * 14.0) + 0.7 * exp(-absf(_strike_age - 0.25) * 18.0)
 	flash = minf(flash, 1.0) if _strike_age < 1.0 else 0.0

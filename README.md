@@ -25,7 +25,7 @@ Touch controls: left joystick to walk or steer (up / down moves the sails at the
 | M | Sea chart |
 | Esc | Menu (save, new voyage) |
 | Mouse drag / wheel | Look / zoom |
-| 1 / 2 / 3 / 0 | Calm / rain / storm / automatic weather |
+| 1 / 2 / 3 / 4 / 0 | Clear / rain / storm / fog / automatic weather |
 
 ## Graphics presets
 Menu (Esc) > Graphics. Low, Medium (phone default), High (computer default) and Ultra change water detail, anti-aliasing, render scale, shadows and the amount of rain and spray. Kept in `user://graphics.cfg`.

@@ -277,12 +277,15 @@ func _update_look(storm: float, flash: float) -> void:
 	_water_mat.set_shader_parameter("wave_time", _time)
 	_water_mat.set_shader_parameter("waves", Waves.params())
 	_env.fog_light_color = horizon
-	_env.fog_density = lerpf(0.0009, 0.006, storm)
+	_env.fog_density = lerpf(0.0009, 0.004, storm) + _weather.fog * _weather.fog * 0.012
+	_sky_mat.set_shader_parameter("cloudiness", _weather.cloud)
+	_sky_mat.set_shader_parameter("mist", _weather.fog)
+	_sky_mat.set_shader_parameter("rainbow", _weather.rainbow * (1.0 - night))
 	_env.ambient_light_color = zenith.lerp(Color.WHITE, 0.45).lerp(Color(0.3, 0.42, 0.7), night)
 	_env.ambient_light_energy = lerpf(lerpf(0.7, 0.55, night), 0.4, storm) + flash
 	_sun.look_at_from_position(dir * 10.0, Vector3.ZERO)
 	_sun.light_color = light
-	_sun.light_energy = lerpf(lerpf(1.3, 0.4, night), 0.1, storm) + flash * 2.0
+	_sun.light_energy = lerpf(lerpf(1.3, 0.4, night), 0.1, storm) * (1.0 - 0.4 * _weather.cloud * _weather.cloud - 0.3 * _weather.fog) + flash * 2.0
 
 func _noise(frequency: float, as_normal: bool) -> NoiseTexture2D:
 	var noise := FastNoiseLite.new()
