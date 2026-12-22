@@ -72,7 +72,7 @@ func update(delta: float, crash: float) -> void:
 	if main._weather.storm > 0.75 and ship.sail > 0.6 and not ship.anchored:
 		damage += delta * 1.5
 	if crash > 4.0:
-		damage += crash * 1.2
+		damage += crash * 0.7  # ships are faster now, so each knot hurts less
 		main._ui.say("Crunch! The hull is damaged.")
 	if damage > 0.0:
 		d.hp = maxf(d.hp - damage, 0.0)

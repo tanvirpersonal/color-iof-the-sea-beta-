@@ -12,14 +12,30 @@ var _cells := {}  # Vector2i -> Node3D or null
 var _queue: Array[Vector2i] = []
 var _center := Vector2i(999999, 999999)
 var _noise := FastNoiseLite.new()
-var _ground := StandardMaterial3D.new()
+var _ground := ShaderMaterial.new()
+var _plants := {}  # name -> Mesh
+var _rock := SphereMesh.new()
 var _palm_mesh: Mesh
 
 func _ready() -> void:
 	_noise.frequency = 0.025
 	_noise.fractal_octaves = 4
-	_ground.vertex_color_use_as_albedo = true
-	_ground.roughness = 1.0
+	_ground.shader = preload("res://shaders/island.gdshader")
+	var folder := "res://assets/04_islands_environment/"
+	for n in ["sand_coral", "jungle_grass", "cliff_rock"]:
+		_ground.set_shader_parameter(n, load(folder + n + "_albedo.png"))
+	for n in ["jungle_tree", "tropical_fern", "palm_cluster"]:
+		var scene: Node = load("res://models/%s.glb" % n).instantiate()
+		_plants[n] = (scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
+		scene.free()
+	_rock.radius = 1.0
+	_rock.height = 1.4
+	_rock.radial_segments = 7
+	_rock.rings = 3
+	var stone := StandardMaterial3D.new()
+	stone.albedo_texture = load(folder + "cliff_rock_albedo.png")
+	stone.roughness = 1.0
+	_rock.material = stone
 	var palm := PALM.instantiate()
 	_palm_mesh = (palm.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
 	palm.free()
@@ -177,6 +193,11 @@ func _make(key: Vector2i) -> Node3D:
 	ground.material_override = _ground
 	island.add_child(ground)
 	_plant_palms(island, rng, r)
+	var few := 0.5 if OS.has_feature("mobile") else 1.0
+	_scatter(island, rng, _plants.jungle_tree, int(r * 1.6 * few), Vector2(2.2, r * 0.35), Vector2(0.8, 1.4))
+	_scatter(island, rng, _plants.tropical_fern, int(r * 3.0 * few), Vector2(1.6, r * 0.3), Vector2(0.7, 1.5))
+	_scatter(island, rng, _plants.palm_cluster, int(r * 0.25 * few), Vector2(0.8, 2.5), Vector2(0.8, 1.2))
+	_scatter(island, rng, _rock, int(r * 0.7 * few), Vector2(-0.8, 1.2), Vector2(0.5, 2.4))
 	_add_sight(island, data)
 	return island
 
@@ -248,6 +269,30 @@ func _plant_palms(island: Node3D, rng: RandomNumberGenerator, r: float) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = _palm_mesh
+	mm.instance_count = spots.size()
+	for i in spots.size():
+		mm.set_instance_transform(i, spots[i])
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = mm
+	island.add_child(node)
+
+# Spreads copies of a mesh over ground between two heights, away from the sight
+func _scatter(island: Node3D, rng: RandomNumberGenerator, mesh: Mesh, tries: int, band: Vector2, size: Vector2) -> void:
+	var data: Dictionary = island.get_meta("info")
+	var clearing := Vector2(1e9, 1e9)
+	if data.kind != "island":
+		var sight := spot(data, 1.0, maxf(3.0, data.radius * 0.15)) - island.position
+		clearing = Vector2(sight.x, sight.z)
+	var spots: Array[Transform3D] = []
+	for i in tries:
+		var p: Vector2 = Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * data.radius * 1.15
+		var y := height(data, p.x, p.y)
+		if y > band.x and y < band.y and p.distance_to(clearing) > 11.0:
+			var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(size.x, size.y))
+			spots.append(Transform3D(basis, Vector3(p.x, y, p.y)))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
 	mm.instance_count = spots.size()
 	for i in spots.size():
 		mm.set_instance_transform(i, spots[i])

@@ -1,7 +1,7 @@
 extends Node3D
 # Pirate ship: built from code, sails forward along -Z.
 
-var max_speed := 14.0
+var max_speed := 24.0
 var turn_rate := 0.6
 var roll_factor := 1.0
 var damaged := false
@@ -22,7 +22,7 @@ func _ready() -> void:
 func sail_step(delta: float, time: float) -> void:
 	sail = clampf(sail + helm.y * delta * 0.5, 0.0, 1.0)
 	_rudder = move_toward(_rudder, helm.x, delta * 2.0)
-	speed = move_toward(speed, 0.0 if anchored else sail * max_speed * wind_push() * (0.3 if damaged else 1.0), delta * (6.0 if anchored else 2.0))
+	speed = move_toward(speed, 0.0 if anchored else sail * max_speed * wind_push() * (0.3 if damaged else 1.0), delta * (10.0 if anchored else 5.0))
 	# A stopped ship can still turn slowly, unless it is at anchor
 	if not anchored:
 		heading += _rudder * turn_rate * lerpf(0.3, 1.0, clampf(speed / max_speed, 0.0, 1.0)) * delta

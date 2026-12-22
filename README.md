@@ -63,9 +63,9 @@ Progress is stored in `user://save.json`: every 10 seconds, on discoveries and t
 ## Ships and upgrades
 | Ship | Price | Top speed | Hull |
 |---|---|---|---|
-| Brigantine | free | 14 | 100 |
-| Sloop | 600 | 17.5 | 70 |
-| Galleon | 1500 | 12 | 190 |
+| Brigantine | free | 24 | 100 |
+| Sloop | 600 | 30 | 70 |
+| Galleon | 1500 | 20 | 190 |
 
 Sails, hull and rudder can each be upgraded 3 times at Port Haven.
 

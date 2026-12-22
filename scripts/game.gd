@@ -4,9 +4,9 @@ extends RefCounted
 
 const PATH := "user://save.json"
 const SHIPS := {
-	"brig": {"name": "Brigantine", "price": 0, "speed": 14.0, "turn": 0.6, "hull": 100.0, "roll": 1.0, "size": 1.0},
-	"sloop": {"name": "Sloop (fast, nimble, fragile)", "price": 600, "speed": 17.5, "turn": 0.9, "hull": 70.0, "roll": 1.45, "size": 0.8},
-	"galleon": {"name": "Galleon (steady, tough, slow)", "price": 1500, "speed": 12.0, "turn": 0.42, "hull": 190.0, "roll": 0.5, "size": 1.25}}
+	"brig": {"name": "Brigantine", "price": 0, "speed": 24.0, "turn": 0.6, "hull": 100.0, "roll": 1.0, "size": 1.0},
+	"sloop": {"name": "Sloop (fast, nimble, fragile)", "price": 600, "speed": 30.0, "turn": 0.9, "hull": 70.0, "roll": 1.45, "size": 0.8},
+	"galleon": {"name": "Galleon (steady, tough, slow)", "price": 1500, "speed": 20.0, "turn": 0.42, "hull": 190.0, "roll": 0.5, "size": 1.25}}
 const UPGRADES := {"sails": "Better sails (+10% speed)", "hull": "Stronger hull (+30 strength)", "rudder": "Better rudder (+15% turning)"}
 const DEFAULTS := {
 	"gold": 0, "ship": "brig", "owned": ["brig"], "upgrades": {"sails": 0, "hull": 0, "rudder": 0},
