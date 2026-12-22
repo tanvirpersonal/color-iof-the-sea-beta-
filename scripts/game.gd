@@ -10,7 +10,7 @@ const SHIPS := {
 const UPGRADES := {"sails": "Better sails (+10% speed)", "hull": "Stronger hull (+30 strength)", "rudder": "Better rudder (+15% turning)"}
 const DEFAULTS := {
 	"gold": 0, "ship": "brig", "owned": ["brig"], "upgrades": {"sails": 0, "hull": 0, "rudder": 0},
-	"found": {}, "looted": {}, "relics": [], "maps": [], "coins": {}, "summits": {}, "mission": {}, "hp": 100.0,
+	"found": {}, "looted": {}, "relics": [], "maps": [], "coins": {}, "summits": {}, "trail": [], "mission": {}, "hp": 100.0,
 	"pos": [0.0, 0.0], "heading": 0.0, "sail": 0.0, "anchored": false, "weather": -1.0, "clock": 0.72}
 
 var data: Dictionary = DEFAULTS.duplicate(true)

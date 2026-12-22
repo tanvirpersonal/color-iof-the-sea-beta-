@@ -80,11 +80,21 @@ func update(delta: float, crash: float) -> void:
 		d.hp = maxf(d.hp - damage, 0.0)
 	ship.damaged = d.hp <= 0.0
 	_discover()
+	_mark_trail()
 	_check_mission(delta)
 	_clock += delta
 	if _clock > 10.0:
 		_clock = 0.0
 		save()
+
+# Remembers the route, one point every 30 metres
+func _mark_trail() -> void:
+	var here := Vector2(main._ship.position.x, main._ship.position.z)
+	var t: Array = game.data.trail
+	if t.is_empty() or here.distance_to(Vector2(t[-1][0], t[-1][1])) > 30.0:
+		t.append([here.x, here.y])
+		if t.size() > 300:
+			t.pop_front()
 
 func _distance(point: Vector3) -> float:
 	var ship = main._ship
@@ -395,6 +405,8 @@ func open_chart() -> void:
 		var coast: PackedVector2Array = PackedVector2Array() if data.kind == "derelict" else main._islands.outline(data)
 		points.append({"at": Vector2(to.x, to.z), "name": data.name, "kind": data.kind, "known": known,
 			"mapped": mapped, "note": note, "coast": coast})
+	main._ui.trail = game.data.trail
+	main._ui.ship_at = Vector2(main._ship.position.x, main._ship.position.z)
 	main._ui.show_chart(points, main._ship.heading)
 
 func open_pause() -> void:
