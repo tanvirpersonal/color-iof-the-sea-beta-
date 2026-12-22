@@ -1,0 +1,324 @@
+extends Node3D
+
+var quality := 2  # graphics preset, see quality.gd
+var CELL := 2.0  # finest water vertex spacing
+
+var _time := 0.0
+var _sounds := preload("res://scripts/ship_sounds.gd").new()
+var _last_delta := 0.0
+var _flow := Vector2.ZERO
+var _blow := Vector2.ZERO
+var _wind_dir := Vector2(0.56, 0.82)
+var _hud := preload("res://scripts/hud.gd").new()
+var _water: MeshInstance3D
+var _water_mat := ShaderMaterial.new()
+var _sky_mat := ShaderMaterial.new()
+var _env := Environment.new()
+var _sun := DirectionalLight3D.new()
+var _ship := preload("res://scripts/ship.gd").new()
+var _wake := preload("res://scripts/wake.gd").new()
+var _islands := preload("res://scripts/islands.gd").new()
+var _camera := preload("res://scripts/camera_rig.gd").new()
+var _weather := preload("res://scripts/weather.gd").new()
+var _ui := preload("res://scripts/ui.gd").new()
+var _adventure := preload("res://scripts/adventure.gd").new()
+var _player := preload("res://scripts/player.gd").new()
+var _mobile := OS.has_feature("mobile")
+var _touch: Control
+var _station := "helm"  # "helm" while steering, "" while walking
+var _action := Callable()
+
+func _ready() -> void:
+	_setup_input()
+	_setup_sky()
+	_setup_water()
+	add_child(_islands)
+	add_child(_ship)
+	add_child(_wake)
+	add_child(_camera)
+	add_child(_weather)
+	add_child(_ui)
+	_ui.add_child(_hud)
+	_hud.main = self
+	_ui.attach(_hud)
+	if _mobile or DisplayServer.is_touchscreen_available() or "--touch" in OS.get_cmdline_user_args():
+		_touch = preload("res://scripts/touch.gd").new()
+		_touch.camera = _camera
+		_touch.pressed.connect(_press)
+		_ui.add_child(_touch)
+		_ui.touch = true
+	add_child(_sounds)
+	_ship.body.add_child(_player)
+	_stand_at("helm")
+	add_child(_adventure)
+	_adventure.setup(self)
+	set_quality(Quality.load_level())
+
+func set_quality(level: int) -> void:
+	quality = level
+	var preset: Dictionary = Quality.PRESETS[level]
+	CELL = preset.cell
+	_water.mesh = _water_mesh()
+	get_viewport().msaa_3d = preset.msaa
+	get_viewport().scaling_3d_scale = preset.scale
+	_sun.shadow_enabled = preset.shadow > 0.0
+	_sun.directional_shadow_max_distance = maxf(preset.shadow, 1.0)
+	_weather.set_density(preset.particles)
+	_wake.set_density(preset.particles)
+
+func _process(delta: float) -> void:
+	# The world holds still while a menu or the chart is open
+	var paused: bool = _ui.is_open()
+	if paused:
+		delta = 0.0
+	_time += delta
+	_last_delta = delta
+	Nature.update(delta, _weather.storm)
+	_weather.update(delta, _ship.position)
+	_update_look(_weather.storm, _weather.flash)
+	_ship.sail_step(delta, _time)
+	_wake.update(delta, _ship, _time, _weather.storm)
+	_water_mat.set_shader_parameter("ship", _wake.ship_data)
+	_sounds.update(delta, _ship, _weather.storm)
+	_islands.update(_ship.position)
+	var crash: float = 0.0 if paused else _islands.collide(_ship)
+	_adventure.update(delta, crash)
+	# Water follows the ship, snapped to the grid so waves do not shimmer
+	_water.position = Vector3(snappedf(_ship.position.x, CELL), 0, snappedf(_ship.position.z, CELL))
+	_update_captain(delta)
+func _stand_at(station: String) -> void:
+	var p: Vector2 = ShipModel.STATIONS_USE[station]
+	_player.position = Vector3(p.x, _ship.model.deck_height(p.x, p.y), p.y)
+
+func _update_captain(delta: float) -> void:
+	var input := Vector2(Input.get_axis("turn_left", "turn_right"), Input.get_axis("sail_up", "sail_down"))
+	if _ui.is_open():
+		input = Vector2.ZERO
+	_ship.helm = Vector2.ZERO
+	if not _adventure.ashore:
+		# The captain stays man-sized however big the ship is
+		_player.scale = Vector3.ONE / _ship.body.scale.x
+	_camera.walking = _station != "helm"
+	var prompt := ""
+	_action = Callable()
+	if _adventure.ashore:
+		var direction := Vector3(input.x, 0, input.y).limit_length().rotated(Vector3.UP, _ship.heading + _camera.yaw())
+		_player.walk(delta, direction, _adventure.ground, 1.6)
+		var found_land: Array = _adventure.land_action()
+		if found_land:
+			prompt = found_land[0]
+			_action = found_land[1]
+		_camera.follow(_player.position + Vector3(0, 1.5, 0), _ship.heading)
+		_camera.keep_clear(_adventure.terrain)
+	elif _station == "helm":
+		_ship.helm = Vector2(-input.x, -input.y)
+		_player.rotation.y = 0.0
+		prompt = "A/D steer, W/S sails. E: let go of the wheel"
+		_action = func(): _station = ""
+		_camera.follow(Vector3(_ship.position.x, 4.0, _ship.position.z), _ship.heading)
+	else:
+		var move := Vector3(input.x, 0, input.y).limit_length().rotated(Vector3.UP, _camera.yaw())
+		_player.walk(delta, move, _ship.model.deck_height, 2.0)
+		var found := _near_station()
+		var ghost: Dictionary = _adventure.derelict_in_reach()
+		if found == "" and ghost:
+			if _ship.speed < 2.0:
+				prompt = "E: board and search the ghost ship"
+				_action = _adventure.loot.bind(ghost)
+			else:
+				prompt = "A ghost ship! Slow down to search it"
+		elif found == "chart":
+			prompt = "E: look at the sea chart"
+			_action = _adventure.open_chart
+		elif found == "gangway":
+			var land: Dictionary = _adventure.can_land()
+			if land and _ship.anchored:
+				prompt = "E: go ashore on " + land.name
+				_action = _adventure.go_ashore
+			elif land:
+				prompt = "Drop anchor first, then go ashore"
+			else:
+				prompt = "Gangway: anchor near an island to go ashore"
+		elif found == "helm":
+			prompt = "E: take the wheel"
+			_action = func():
+				_station = "helm"
+				_stand_at("helm")
+		elif found == "sails":
+			prompt = "E: set sails (%d%%)" % roundi(_ship.sail * 100)
+			_action = func(): _ship.sail = 0.0 if _ship.sail > 0.9 else minf(_ship.sail + 0.5, 1.0)
+		elif found == "anchor":
+			prompt = "E: raise anchor" if _ship.anchored else "E: drop anchor"
+			_action = _toggle_anchor
+		_camera.follow(_player.global_position + Vector3(0, 1.5, 0), _ship.heading)
+	if _touch:
+		_touch.can_use = _action.is_valid()
+		_touch.menu_open = _ui.panel.visible
+		_touch.chart_open = _ui.chart.visible
+		prompt = prompt.replace("A/D steer, W/S sails. E: let go", "Joystick: steer and sails. E: let go").replace("E: ", "USE: ")
+	_hud.set_prompt("" if _ui.is_open() else prompt, _action.is_valid())
+
+func _near_station() -> String:
+	var here := Vector2(_player.position.x, _player.position.z)
+	for station in ShipModel.STATIONS_USE:
+		if here.distance_to(ShipModel.STATIONS_USE[station]) < 1.3 and absf(
+				_player.position.y - _ship.model.deck_height(ShipModel.STATIONS_USE[station].x, ShipModel.STATIONS_USE[station].y)) < 0.8:
+			return station
+	return ""
+
+func _toggle_anchor() -> void:
+	if _adventure.ashore:
+		return
+	_ship.anchored = not _ship.anchored
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not event.is_pressed() or event.is_echo():
+		return
+	_press(event.physical_keycode)
+
+func _press(key: int) -> void:
+	if key == KEY_ESCAPE:
+		if _ui.is_open():
+			_ui.close()
+		else:
+			_adventure.open_pause()
+	elif key == KEY_M:
+		if _ui.chart.visible:
+			_ui.close()
+		else:
+			_adventure.open_chart()
+	elif _ui.is_open():
+		return
+	elif key == KEY_T:
+		Nature.clock = fposmod(Nature.clock + 0.25, 1.0)  # skip six hours
+	elif key == KEY_E and _action.is_valid():
+		_action.call()
+	elif key == KEY_F:
+		_ship.sail = 0.0 if _ship.sail > 0.05 else 1.0
+	elif key == KEY_X:
+		_toggle_anchor()
+	elif key == KEY_0 and _touch:
+		# The SKY button steps through the weather choices
+		_weather.cycle()
+
+func _setup_input() -> void:
+	var keys := {
+		"sail_up": [KEY_W, KEY_UP], "sail_down": [KEY_S, KEY_DOWN],
+		"turn_left": [KEY_A, KEY_LEFT], "turn_right": [KEY_D, KEY_RIGHT]}
+	for action in keys:
+		if InputMap.has_action(action):
+			continue  # already set up before a restart
+		InputMap.add_action(action)
+		for k in keys[action]:
+			var event := InputEventKey.new()
+			event.physical_keycode = k
+			InputMap.action_add_event(action, event)
+
+func _setup_sky() -> void:
+	_sky_mat.shader = preload("res://shaders/sky.gdshader")
+	_sky_mat.set_shader_parameter("cloud_noise", _noise(0.012, false))
+	var sky := Sky.new()
+	sky.sky_material = _sky_mat
+	sky.radiance_size = Sky.RADIANCE_SIZE_32
+	_env.background_mode = Environment.BG_SKY
+	_env.sky = sky
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	_env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	_env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	_env.fog_enabled = true
+	_env.fog_sky_affect = 0.0
+	var world := WorldEnvironment.new()
+	world.environment = _env
+	add_child(world)
+	_sun.rotation_degrees = Vector3(-20, 155, 0)
+	_sun.light_color = Color(1.0, 0.87, 0.68)
+	add_child(_sun)
+
+# Colors and light for the current time and weather
+func _update_look(storm: float, flash: float) -> void:
+	var night := Nature.night()
+	var dusk := Nature.dusk()
+	var horizon := Color(0.66, 0.76, 0.87).lerp(Color(0.95, 0.55, 0.38), dusk).lerp(Color(0.055, 0.095, 0.19), night)
+	var zenith := Color(0.10, 0.30, 0.66).lerp(Color(0.16, 0.14, 0.42), dusk).lerp(Color(0.004, 0.008, 0.032), night)
+	horizon = horizon.lerp(Color(0.19, 0.22, 0.26).lerp(Color(0.035, 0.045, 0.07), night), storm)
+	zenith = zenith.lerp(Color(0.06, 0.08, 0.11).lerp(Color(0.008, 0.01, 0.02), night), storm)
+	var light := Color(1.0, 0.93, 0.8).lerp(Color(1.0, 0.55, 0.25), dusk).lerp(Color(0.55, 0.68, 1.0), night)
+	var dir := Nature.light_dir()
+	for mat in [_water_mat, _sky_mat]:
+		mat.set_shader_parameter("storm", storm)
+		mat.set_shader_parameter("flash", flash)
+		mat.set_shader_parameter("night", night)
+		mat.set_shader_parameter("light_dir", dir)
+		mat.set_shader_parameter("horizon_color", horizon)
+		mat.set_shader_parameter("zenith_color", zenith)
+	_sky_mat.set_shader_parameter("dusk", dusk)
+	_sky_mat.set_shader_parameter("bolt", _weather.bolt)
+	_sky_mat.set_shader_parameter("cloud_time", _time * (1.0 + storm * 3.0))
+	var wind := Nature.wind()
+	# Accumulated here so that a change of wind or current never makes the water jump
+	var c := Nature.current(_ship.position) * _last_delta
+	_flow += Vector2(c.x, c.z)
+	_water_mat.set_shader_parameter("flow", _flow)
+	_blow += Vector2(wind.x, wind.z) * _last_delta
+	_water_mat.set_shader_parameter("blow", _blow)
+	_water_mat.set_shader_parameter("light_color", light)
+	_water_mat.set_shader_parameter("wind_dir", _wind_dir)
+	_water_mat.set_shader_parameter("wind_power", Nature.wind_power)
+	_water_mat.set_shader_parameter("wave_time", _time)
+	_water_mat.set_shader_parameter("waves", Waves.params())
+	_env.fog_light_color = horizon
+	_env.fog_density = lerpf(0.0009, 0.006, storm)
+	_env.ambient_light_color = zenith.lerp(Color.WHITE, 0.45).lerp(Color(0.3, 0.42, 0.7), night)
+	_env.ambient_light_energy = lerpf(lerpf(0.7, 0.55, night), 0.4, storm) + flash
+	_sun.look_at_from_position(dir * 10.0, Vector3.ZERO)
+	_sun.light_color = light
+	_sun.light_energy = lerpf(lerpf(1.3, 0.4, night), 0.1, storm) + flash * 2.0
+
+func _noise(frequency: float, as_normal: bool) -> NoiseTexture2D:
+	var noise := FastNoiseLite.new()
+	noise.frequency = frequency
+	noise.fractal_octaves = 4
+	var tex := NoiseTexture2D.new()
+	tex.width = 512
+	tex.height = 512
+	tex.seamless = true
+	tex.as_normal_map = as_normal
+	tex.bump_strength = 6.0
+	tex.noise = noise
+	return tex
+
+# Dense grid near the ship, larger triangles far away
+func _water_mesh() -> ArrayMesh:
+	var coords: Array[float] = [0.0]
+	var x := 0.0
+	var step := CELL
+	while x < 1500.0:
+		if x > 120.0:
+			step *= 1.09
+		x += step
+		coords.append(x)
+		coords.push_front(-x)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := coords.size()
+	for z in coords:
+		for cx in coords:
+			st.set_normal(Vector3.UP)
+			st.add_vertex(Vector3(cx, 0, z))
+	for j in n - 1:
+		for i in n - 1:
+			var v := j * n + i
+			for index in [v, v + 1, v + n, v + 1, v + n + 1, v + n]:
+				st.add_index(index)
+	return st.commit()
+
+func _setup_water() -> void:
+	_water_mat.shader = preload("res://shaders/water.gdshader")
+	_water_mat.set_shader_parameter("ripple_normal", _noise(0.018, true))
+	_water_mat.set_shader_parameter("foam_noise", _noise(0.03, false))
+	_water = MeshInstance3D.new()
+	_water.mesh = _water_mesh()
+	_water.material_override = _water_mat
+	_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_water.extra_cull_margin = 8.0
+	add_child(_water)

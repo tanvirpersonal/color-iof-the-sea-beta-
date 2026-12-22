@@ -1,0 +1,67 @@
+class_name Icons
+# Small line icons drawn in code, so the screen needs no words.
+
+static func draw(c: CanvasItem, name: String, p: Vector2, r: float, col := Color.WHITE) -> void:
+	var w := maxf(r * 0.14, 2.0)
+	var line := func(points: Array):
+		var out := PackedVector2Array()
+		for q in points:
+			out.append(p + q * r)
+		c.draw_polyline(out, col, w, true)
+	match name:
+		"menu":
+			for y in [-0.6, 0.0, 0.6]:
+				line.call([Vector2(-0.8, y), Vector2(0.8, y)])
+		"close":
+			line.call([Vector2(-0.7, -0.7), Vector2(0.7, 0.7)])
+			line.call([Vector2(0.7, -0.7), Vector2(-0.7, 0.7)])
+		"map":
+			line.call([Vector2(-1, -0.6), Vector2(-0.33, -0.85), Vector2(0.33, -0.6), Vector2(1, -0.85), Vector2(1, 0.6), Vector2(0.33, 0.85), Vector2(-0.33, 0.6), Vector2(-1, 0.85), Vector2(-1, -0.6)])
+			line.call([Vector2(-0.33, -0.85), Vector2(-0.33, 0.6)])
+			line.call([Vector2(0.33, -0.6), Vector2(0.33, 0.85)])
+		"cloud":
+			line.call([Vector2(-0.7, 0.5), Vector2(-1, 0.1), Vector2(-0.6, -0.2), Vector2(-0.3, -0.7), Vector2(0.35, -0.7), Vector2(0.6, -0.2), Vector2(1, 0.1), Vector2(0.7, 0.5), Vector2(-0.7, 0.5)])
+		"moon":
+			var points: Array = []
+			for i in 13:
+				points.append(Vector2.from_angle(PI * 0.25 + i * PI * 1.5 / 12.0) * 0.9)
+			for i in 7:
+				points.append(points[12].lerp(points[0], i / 6.0) - Vector2(sin(i * PI / 6.0) * 0.75, 0))
+			line.call(points)
+		"anchor":
+			c.draw_arc(p + Vector2(0, -0.7) * r, r * 0.22, 0, TAU, 16, col, w, true)
+			line.call([Vector2(0, -0.48), Vector2(0, 0.9)])
+			line.call([Vector2(-0.45, -0.2), Vector2(0.45, -0.2)])
+			line.call([Vector2(-0.8, 0.2), Vector2(-0.55, 0.7), Vector2(0, 0.9), Vector2(0.55, 0.7), Vector2(0.8, 0.2)])
+		"wheel":
+			c.draw_arc(p, r * 0.6, 0, TAU, 24, col, w, true)
+			for i in 8:
+				var d := Vector2.from_angle(i * TAU / 8.0)
+				line.call([d * 0.2, d])
+		"sail":
+			line.call([Vector2(0, -1), Vector2(0, 0.6)])
+			line.call([Vector2(0.1, -0.85), Vector2(0.8, 0.35), Vector2(0.1, 0.35), Vector2(0.1, -0.85)])
+			line.call([Vector2(-0.9, 0.6), Vector2(-0.6, 0.95), Vector2(0.6, 0.95), Vector2(0.9, 0.6), Vector2(-0.9, 0.6)])
+		"down":
+			line.call([Vector2(0, -0.8), Vector2(0, 0.6)])
+			line.call([Vector2(-0.5, 0.15), Vector2(0, 0.65), Vector2(0.5, 0.15)])
+			line.call([Vector2(-0.8, 0.95), Vector2(0.8, 0.95)])
+		"boat":
+			line.call([Vector2(-1, 0), Vector2(1, 0), Vector2(0.55, 0.6), Vector2(-0.55, 0.6), Vector2(-1, 0)])
+			line.call([Vector2(-0.5, -0.7), Vector2(0.2, 0)])
+		"chest":
+			line.call([Vector2(-0.85, -0.1), Vector2(-0.85, 0.7), Vector2(0.85, 0.7), Vector2(0.85, -0.1), Vector2(-0.85, -0.1), Vector2(-0.6, -0.65), Vector2(0.6, -0.65), Vector2(0.85, -0.1)])
+			line.call([Vector2(0, -0.1), Vector2(0, 0.25)])
+		"coin":
+			c.draw_arc(p, r * 0.8, 0, TAU, 24, col, w, true)
+			c.draw_arc(p, r * 0.4, 0, TAU, 16, col, w, true)
+		"hull":
+			line.call([Vector2(0, -0.9), Vector2(0.8, -0.55), Vector2(0.65, 0.4), Vector2(0, 0.95), Vector2(-0.65, 0.4), Vector2(-0.8, -0.55), Vector2(0, -0.9)])
+		"star":
+			var points: Array = []
+			for i in 11:
+				points.append(Vector2.from_angle(i * TAU / 10.0 - PI / 2.0) * (1.0 if i % 2 == 0 else 0.45))
+			line.call(points)
+		_:  # use
+			c.draw_arc(p, r * 0.75, 0, TAU, 24, col, w, true)
+			c.draw_circle(p, r * 0.3, col)
