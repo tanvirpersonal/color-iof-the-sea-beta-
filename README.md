@@ -33,6 +33,7 @@ Menu (Esc) > Graphics. Low, Medium (phone default), High (computer default) and 
 ## Things to do
 - **Explore:** find islands, treasure chests, ruins, shipwrecks and drifting ghost ships.
 - **Go ashore:** anchor (X) near an island, walk to the gangway on the right side and press E.
+- **Walk the island:** collect gold coins and climb to the red flag on the high ground.
 - **Treasure maps:** found in wrecks and ghost ships, marked with a red X on your chart.
 - **Screen:** compass and wind/speed top left, little map and next place on the right, time and weather chips.
 - **Compass:** red is north, white the wind, blue the current, the gold star an undiscovered place.

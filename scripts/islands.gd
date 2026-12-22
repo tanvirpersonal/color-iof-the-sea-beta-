@@ -28,6 +28,13 @@ func _ready() -> void:
 		var scene: Node = load("res://models/%s.glb" % n).instantiate()
 		_plants[n] = (scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
 		scene.free()
+		# Leaves close to the camera thin out, so the captain stays visible
+		for s in _plants[n].get_surface_count():
+			var leaf := _plants[n].surface_get_material(s) as BaseMaterial3D
+			if leaf:
+				leaf.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER
+				leaf.distance_fade_min_distance = 4.0
+				leaf.distance_fade_max_distance = 10.0
 	_rock.radius = 1.0
 	_rock.height = 1.4
 	_rock.radial_segments = 7

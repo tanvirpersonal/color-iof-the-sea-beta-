@@ -103,11 +103,14 @@ func _update_captain(delta: float) -> void:
 	_action = Callable()
 	if _adventure.ashore:
 		var direction := Vector3(input.x, 0, input.y).limit_length().rotated(Vector3.UP, _ship.heading + _camera.yaw())
-		_player.walk(delta, direction, _adventure.ground, 1.6)
+		_player.walk(delta, direction, _adventure.ground, 2.2)
+		var status: String = _adventure.explore(delta)
 		var found_land: Array = _adventure.land_action()
 		if found_land:
 			prompt = found_land[0]
 			_action = found_land[1]
+		else:
+			prompt = status
 		_camera.follow(_player.position + Vector3(0, 1.5, 0), _ship.heading)
 		_camera.keep_clear(_adventure.terrain)
 	elif _station == "helm":
@@ -115,6 +118,13 @@ func _update_captain(delta: float) -> void:
 		_player.rotation.y = 0.0
 		prompt = "A/D steer, W/S sails. E: let go of the wheel"
 		_action = func(): _station = ""
+		# Anchored by land: go ashore straight from the wheel
+		var near: Dictionary = _adventure.can_land()
+		if near and _ship.anchored:
+			prompt = "E: go ashore on " + near.name
+			_action = _adventure.go_ashore
+		elif near:
+			prompt = "X: drop anchor to explore " + near.name
 		_camera.follow(Vector3(_ship.position.x, 4.0, _ship.position.z), _ship.heading)
 	else:
 		var move := Vector3(input.x, 0, input.y).limit_length().rotated(Vector3.UP, _camera.yaw())
@@ -155,7 +165,7 @@ func _update_captain(delta: float) -> void:
 		_touch.can_use = _action.is_valid()
 		_touch.menu_open = _ui.panel.visible
 		_touch.chart_open = _ui.chart.visible
-		prompt = prompt.replace("A/D steer, W/S sails. E: let go", "Joystick: steer and sails. E: let go").replace("E: ", "USE: ")
+		prompt = prompt.replace("X: drop", "ANCHOR: drop").replace("A/D steer, W/S sails. E: let go", "Joystick: steer and sails. E: let go").replace("E: ", "USE: ")
 	_hud.set_prompt("" if _ui.is_open() else prompt, _action.is_valid())
 
 func _near_station() -> String:

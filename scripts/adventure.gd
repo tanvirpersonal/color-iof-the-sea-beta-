@@ -11,6 +11,8 @@ var island := {}  # info of the island we are on
 var _boat := Node3D.new()
 var _clock := 0.0
 
+var _walk_finds: Node3D
+
 func setup(owner_node: Node) -> void:
 	main = owner_node
 	main.add_child(_boat)
@@ -143,10 +145,27 @@ func go_ashore() -> void:
 	_boat.position.y = 0.0
 	_boat.rotation.y = atan2(dir.x, dir.y)
 	_boat.visible = true
+	_explore().start(island, game.data, landing, ground)
+
+func _explore() -> Node3D:
+	if not _walk_finds:
+		_walk_finds = preload("res://scripts/explore.gd").new()
+		main.add_child(_walk_finds)
+	return _walk_finds
+
+# Called every frame ashore
+func explore(delta: float) -> String:
+	var found: String = _explore().update(delta, main._player.position, game)
+	if found != "":
+		main._ui.say(found)
+		save()
+	return _explore().status()
 
 func board() -> void:
 	ashore = false
 	_boat.visible = false
+	_explore().stop()
+	main._station = ""
 	var player = main._player
 	player.get_parent().remove_child(player)
 	main._ship.body.add_child(player)

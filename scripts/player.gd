@@ -27,7 +27,8 @@ func walk(delta: float, direction: Vector3, height_at: Callable, max_rise: float
 	if moving:
 		var scale_factor := maxf(global_basis.get_scale().x, 0.1)
 		rotation.y = lerp_angle(rotation.y, atan2(-direction.x, -direction.z), 1.0 - exp(-12.0 * delta))
-		var left := SPEED * delta / scale_factor
+		# Faster on land, where there is more ground to cover
+		var left := SPEED * (1.6 if scale_factor < 1.05 and scale_factor > 0.95 else 1.0) * delta / scale_factor
 		while left > 0.0:  # small steps, so walls hold even at low frame rates
 			var step := minf(left, 0.08)
 			left -= step
