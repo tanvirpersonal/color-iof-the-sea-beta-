@@ -14,11 +14,12 @@ var _spin := 0.0
 
 # Flood fill from the beach, so everything placed can really be walked to
 func _reachable(ground: Callable, start: Vector3, centre: Vector3, radius: float) -> Array[Vector3]:
+	var cell_sz := clampf(radius / 26.0, 2.5, 6.5)
 	var seen := {Vector2i.ZERO: true}
 	var open: Array = [[Vector2i.ZERO, start]]
 	var out: Array[Vector3] = []
 	var i := 0
-	while i < open.size():
+	while i < open.size() and out.size() < 1800:
 		var cell: Vector2i = open[i][0]
 		var from: Vector3 = open[i][1]
 		i += 1
@@ -27,12 +28,12 @@ func _reachable(ground: Callable, start: Vector3, centre: Vector3, radius: float
 			var next: Vector2i = cell + step
 			if seen.has(next):
 				continue
-			var x := start.x + next.x * CELL
-			var z := start.z + next.y * CELL
-			if Vector2(x - centre.x, z - centre.z).length() > radius * 1.5:
+			var x := start.x + next.x * cell_sz
+			var z := start.z + next.y * cell_sz
+			if Vector2(x - centre.x, z - centre.z).length() > radius * 1.45:
 				continue
 			var h: float = ground.call(x, z)
-			if h > -0.2 and h - from.y < CELL * 1.6 and from.y - h < 2.0:
+			if h > -0.2 and h - from.y < cell_sz * 1.6 and from.y - h < 2.8:
 				seen[next] = true
 				open.append([next, Vector3(x, h, z)])
 	return out
@@ -43,7 +44,7 @@ func start(island: Dictionary, save: Dictionary, landing: Vector3, ground: Calla
 	var places := _reachable(ground, landing, island.pos, island.radius)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(island.key) + 21
-	_total = clampi(int(island.radius / 7.0), 5, 12)
+	_total = clampi(int(island.radius / 14.0), 7, 14)
 
 	var coin_mat := StandardMaterial3D.new()
 	coin_mat.albedo_color = Color(1.0, 0.78, 0.16)

@@ -14,33 +14,33 @@ const NAMES: Array[String] = ["Very Low", "Low", "Medium", "High", "Ultra"]
 # - ship_detail: visibility range (m) for fine deck/interior ornament meshes
 const PRESETS := [
 	{
-		"cell": 5.0, "water_far": 950.0, "msaa": Viewport.MSAA_DISABLED, "scale": 0.64, "max_3d_h": 480,
+		"cell": 5.0, "water_far": 1150.0, "msaa": Viewport.MSAA_DISABLED, "scale": 0.64, "max_3d_h": 480,
 		"shadow": 0.0, "particles": 0.12, "glow": false, "shader_tier": 0,
-		"island_res": 18, "island_range": 2, "veg": 0.28,
+		"island_res": 26, "island_range": 2, "veg": 0.32, "tree_lod": 100.0,
 		"wake_across": 4, "wake_life": 3.0, "fog_banks": 6, "gulls": 4, "ship_detail": 20.0,
 	},
 	{
-		"cell": 3.6, "water_far": 1150.0, "msaa": Viewport.MSAA_DISABLED, "scale": 0.78, "max_3d_h": 576,
+		"cell": 3.6, "water_far": 1350.0, "msaa": Viewport.MSAA_DISABLED, "scale": 0.78, "max_3d_h": 576,
 		"shadow": 0.0, "particles": 0.25, "glow": false, "shader_tier": 0,
-		"island_res": 22, "island_range": 2, "veg": 0.42,
+		"island_res": 32, "island_range": 2, "veg": 0.46, "tree_lod": 130.0,
 		"wake_across": 5, "wake_life": 4.0, "fog_banks": 10, "gulls": 6, "ship_detail": 28.0,
 	},
 	{
-		"cell": 2.8, "water_far": 1350.0, "msaa": Viewport.MSAA_DISABLED, "scale": 0.90, "max_3d_h": 720,
+		"cell": 2.8, "water_far": 1550.0, "msaa": Viewport.MSAA_DISABLED, "scale": 0.90, "max_3d_h": 720,
 		"shadow": 0.0, "particles": 0.45, "glow": true, "shader_tier": 1,
-		"island_res": 26, "island_range": 3, "veg": 0.62,
+		"island_res": 38, "island_range": 3, "veg": 0.66, "tree_lod": 165.0,
 		"wake_across": 6, "wake_life": 4.8, "fog_banks": 12, "gulls": 8, "ship_detail": 38.0,
 	},
 	{
-		"cell": 2.0, "water_far": 1500.0, "msaa": Viewport.MSAA_2X, "scale": 1.0, "max_3d_h": 900,
+		"cell": 2.0, "water_far": 1800.0, "msaa": Viewport.MSAA_2X, "scale": 1.0, "max_3d_h": 900,
 		"shadow": 115.0, "particles": 0.85, "glow": true, "shader_tier": 2,
-		"island_res": 34, "island_range": 3, "veg": 0.90,
+		"island_res": 48, "island_range": 3, "veg": 0.90, "tree_lod": 220.0,
 		"wake_across": 8, "wake_life": 5.5, "fog_banks": 16, "gulls": 12, "ship_detail": 56.0,
 	},
 	{
-		"cell": 1.4, "water_far": 1500.0, "msaa": Viewport.MSAA_4X, "scale": 1.0, "max_3d_h": 0,
+		"cell": 1.4, "water_far": 1900.0, "msaa": Viewport.MSAA_4X, "scale": 1.0, "max_3d_h": 0,
 		"shadow": 220.0, "particles": 1.25, "glow": true, "shader_tier": 2,
-		"island_res": 40, "island_range": 3, "veg": 1.0,
+		"island_res": 56, "island_range": 3, "veg": 1.0, "tree_lod": 260.0,
 		"wake_across": 10, "wake_life": 6.0, "fog_banks": 18, "gulls": 12, "ship_detail": 85.0,
 	},
 ]

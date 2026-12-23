@@ -35,11 +35,15 @@ var _adventure := preload("res://scripts/adventure.gd").new()
 var _player := preload("res://scripts/player.gd").new()
 var _mobile := OS.has_feature("mobile")
 var _touch: Control
-var _station := "helm"  # "helm" while steering, "" while walking
+var _station := "helm"  # "helm" while steering, "cannon" while manning gun, "" while walking
 var _action := Callable()
+var _horizon_col := Color(0.66, 0.76, 0.87)
 
 var _ambience: Node
 var _fog_banks: Node3D
+var _combat_naval: Node3D
+var _combat_ground: Node3D
+var _meadow: Node3D
 
 func _ready() -> void:
 	_setup_input()
@@ -71,6 +75,15 @@ func _ready() -> void:
 	add_child(_ambience)
 	add_child(_adventure)
 	_adventure.setup(self)
+	_combat_naval = preload("res://scripts/combat_naval.gd").new()
+	add_child(_combat_naval)
+	_combat_naval.setup(self)
+	_combat_ground = preload("res://scripts/combat_ground.gd").new()
+	add_child(_combat_ground)
+	_combat_ground.setup(self)
+	_meadow = preload("res://scripts/meadow_engine.gd").new()
+	add_child(_meadow)
+	_meadow.setup(self)
 	_player.stepped.connect(_ambience.footstep)
 	_wildlife.whale_breached.connect(func(_pos): _ambience.whale_call())
 	_flotsam.collected.connect(_adventure.on_flotsam_collected)
@@ -112,6 +125,7 @@ func apply_gfx_options() -> void:
 func _exit_tree() -> void:
 	PirateMap.cleanup()
 	MeshKit.cleanup()
+	IslandKit.cleanup()
 
 var _tune_in := 0.0
 
@@ -181,6 +195,8 @@ func set_quality(level: int) -> void:
 	_sun.shadow_enabled = preset.shadow > 0.0
 	_sun.directional_shadow_max_distance = maxf(preset.shadow, 1.0)
 	_islands.apply_quality(preset)
+	if _meadow:
+		_meadow.apply_quality(preset)
 	_ship.model.set_detail_distance(float(preset.get("ship_detail", 40.0)))
 	_weather.set_density(preset.particles)
 	_wake.set_density(preset.particles, int(preset.get("wake_across", 6)), float(preset.get("wake_life", 4.8)))
@@ -225,10 +241,15 @@ func _process(delta: float) -> void:
 	_adventure.update(delta, crash)
 	# Water follows the ship, snapped to the grid so waves do not shimmer
 	_water.position = Vector3(snappedf(_ship.position.x, CELL), 0, snappedf(_ship.position.z, CELL))
+	_camera.ads = _combat_ground.is_ads()
+	_camera.gunner_look = _combat_naval.adjust_aim if (_station == "cannon" and _combat_naval.is_manning_cannon()) else Callable()
 	_camera.step(delta, _ship.speed / maxf(_ship.max_speed, 1.0))
 	_update_captain(delta)
+	_combat_naval.update(delta, _time)
+	_combat_ground.update(delta)
 	_adventure.update_spyglass(delta)
-	_islands.set_wind(Nature.wind_power)
+	_islands.set_environment(Nature.wind_power, _wind_dir, Nature.light_dir(), _sun.light_color, Nature.night(), _horizon_col)
+	_meadow.update(delta, _camera._camera.global_position, _player.global_position, _adventure.ashore, _adventure.island, Nature.wind_power, Nature.night())
 	_tune_detail(delta)
 	var close := 0.0
 	for data in nearby_places:
@@ -252,6 +273,8 @@ func _update_captain(delta: float) -> void:
 		# The captain stays man-sized however big the ship is
 		_player.scale = Vector3.ONE / _ship.body.scale.x
 	_camera.walking = _station != "helm" or _adventure.ashore
+	var is_gunner: bool = _station == "cannon" and bool(_combat_naval.is_manning_cannon()) and not _adventure.ashore
+	_player.set_first_person(_camera.first_person or is_gunner)
 	var prompt := ""
 	_action = Callable()
 	if _adventure.ashore:
@@ -294,16 +317,38 @@ func _update_captain(delta: float) -> void:
 			_camera.follow_first_person(eye, _ship.body.global_basis, _player.head_bob())
 		else:
 			_camera.follow(Vector3(_ship.position.x, float(_ship.model.spec().cam_height), _ship.position.z), _ship.heading)
+	elif is_gunner:
+		_combat_naval.adjust_aim_keys(input, delta)
+		_player.update_visuals(delta, false, false)
+		var c_info: Dictionary = _ship.model.cannons[_combat_naval.manned_idx]
+		var rel_t: float = float(_combat_naval.manned_reload_left())
+		var status_t := ("Reloading %.1fs" % rel_t) if rel_t > 0.05 else "READY — Space / Click to FIRE"
+		prompt = "%s (%s)  ·  A/D/W/S Aim  ·  E: leave gun" % [String(c_info.label), status_t]
+		_action = _combat_naval.exit_cannon
+		var pose: Array = _combat_naval.gunner_camera_pose(_ship)
+		_camera.follow_gunner(pose[0], pose[1])
 	else:
 		var move := Vector3(input.x, 0, input.y).limit_length().rotated(Vector3.UP, _camera.yaw())
 		var deck_fn := func(x: float, z: float) -> float:
 			return _ship.model.deck_height(x, z, _player.position.y)
 		_player.walk(delta, move, deck_fn, 2.8, false)
 		_player.update_visuals(delta, false, false)
+		var near_breach := _ship.model.nearest_active_breach(_player.position, _ship.breaches)
+		var near_gun := _ship.model.nearest_cannon(_player.position)
 		var found := _near_station()
 		var ghost: Dictionary = _adventure.derelict_in_reach()
 		var near_flotsam := _flotsam.nearby_prompt(_ship)
-		if found == "" and ghost:
+		if near_breach >= 0:
+			prompt = "E: patch hull breach (%d oak planks)" % int(_adventure.game.data.get("planks", 0))
+			_action = _combat_naval.patch_player_breach
+		elif near_gun >= 0:
+			var g_label: String = _ship.model.cannons[near_gun].label
+			prompt = "E: man " + g_label
+			_action = _combat_naval.enter_cannon.bind(near_gun)
+		elif found == "ammo_crate":
+			prompt = "E: restock rifle shot, bandages & oak planks"
+			_action = _combat_naval.restock_from_ship_crate
+		elif found == "" and ghost:
 			if _ship.speed < 3.0:
 				prompt = "E: board and search the ghost ship"
 				_action = _adventure.loot.bind(ghost)
@@ -353,7 +398,9 @@ func _update_captain(delta: float) -> void:
 		_touch.menu_open = _ui.panel.visible
 		_touch.chart_open = _ui.chart.visible
 		_touch.ashore = _adventure.ashore
-		prompt = prompt.replace("X: drop", "ANCHOR: drop").replace("A/D steer, W/S sails", "Joystick: steer & sails").replace("E: ", "USE: ")
+		_touch.combat_mode = "cannon" if is_gunner else ("helm" if (_station == "helm" and not _adventure.ashore) else "walk")
+		_touch.weapon = _combat_ground.weapon
+		prompt = prompt.replace("X: drop", "ANCHOR: drop").replace("A/D steer, W/S sails", "Joystick: steer & sails").replace("E: ", "USE: ").replace("Space / Click", "FIRE")
 	_hud.set_prompt("" if _ui.is_open() else prompt, _action.is_valid())
 
 func _near_station() -> String:
@@ -374,10 +421,32 @@ func _toggle_anchor() -> void:
 	_ui.say("Anchor dropped!" if _ship.anchored else "Anchor weighed — ready to sail!")
 
 func _unhandled_input(event: InputEvent) -> void:
-	# Clicking the viewport in 1st-person Captain View captures mouse for effortless FPS look
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if _camera.first_person and not _ui.is_open() and not _ui.touch and DisplayServer.get_name() != "headless":
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if _ui.is_open():
+		return
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			var is_gunner: bool = _station == "cannon" and bool(_combat_naval.is_manning_cannon()) and not _adventure.ashore
+			if (_camera.first_person or is_gunner) and not _ui.touch and DisplayServer.get_name() != "headless":
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			if is_gunner:
+				_combat_naval.fire_manned_cannon()
+			elif _station == "helm" and not _adventure.ashore and _camera.first_person:
+				_combat_naval.fire_broadside(_combat_naval.aimed_broadside_side(_ship, _camera))
+			elif (_adventure.ashore or _station == "") and _combat_ground.weapon != 0 and _camera.first_person:
+				_combat_ground.primary_attack()
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			if _adventure.ashore or _station == "":
+				_combat_ground.set_secondary_hold(event.pressed)
+
+func _fire_or_attack() -> void:
+	if not _adventure.ashore and _station == "cannon" and _combat_naval.is_manning_cannon():
+		_combat_naval.fire_manned_cannon()
+	elif not _adventure.ashore and _station == "helm":
+		_combat_naval.fire_broadside(_combat_naval.aimed_broadside_side(_ship, _camera))
+	else:
+		if _combat_ground.weapon == 0:
+			_combat_ground.equip(1)
+		_combat_ground.primary_attack()
 
 func toggle_captain_view() -> void:
 	var fp: bool = _camera.toggle_first_person(true)
@@ -442,6 +511,20 @@ func _press(key: int) -> void:
 		Nature.clock = fposmod(Nature.clock + 0.25, 1.0)  # skip six hours
 	elif key == KEY_E and _action.is_valid():
 		_action.call()
+	elif key == KEY_SPACE:
+		_fire_or_attack()
+	elif key == KEY_1:
+		_combat_ground.equip(1)
+	elif key == KEY_2:
+		_combat_ground.equip(2)
+	elif key == KEY_3 or key == KEY_H:
+		_combat_ground.use_bandage()
+	elif key == KEY_K:
+		_combat_ground.cycle_weapon()
+	elif key == KEY_G:
+		_combat_ground.toggle_secondary()
+	elif key == KEY_R:
+		_combat_ground.manual_reload()
 	elif key == KEY_F:
 		_ship.sail = 0.0 if _ship.sail > 0.05 else 1.0
 	elif key == KEY_X:
@@ -489,6 +572,7 @@ func _update_look(storm: float, flash: float) -> void:
 	var horizon := Color(0.66, 0.76, 0.87).lerp(Color(0.95, 0.55, 0.38), dusk).lerp(Color(0.055, 0.095, 0.19), night)
 	var zenith := Color(0.10, 0.30, 0.66).lerp(Color(0.16, 0.14, 0.42), dusk).lerp(Color(0.004, 0.008, 0.032), night)
 	horizon = horizon.lerp(Color(0.19, 0.22, 0.26).lerp(Color(0.035, 0.045, 0.07), night), storm)
+	_horizon_col = horizon
 	zenith = zenith.lerp(Color(0.06, 0.08, 0.11).lerp(Color(0.008, 0.01, 0.02), night), storm)
 	var light := Color(1.0, 0.93, 0.8).lerp(Color(1.0, 0.55, 0.25), dusk).lerp(Color(0.55, 0.68, 1.0), night)
 	var dir := Nature.light_dir()

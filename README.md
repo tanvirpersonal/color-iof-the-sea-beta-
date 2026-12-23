@@ -60,7 +60,7 @@ Progress saves automatically to `user://save.json` (atomic temp-file write; back
 | `scripts/ship.gd`, `ship_model.gd` | Sailing, wave floating, Blender pirate ship, ship themes, night lanterns, dropping anchor |
 | `scripts/player.gd`, `camera_rig.gd` | Articulated 3D Pirate Captain with hand-lantern & sprint; follow camera, spyglass zoom & shake |
 | `scripts/wildlife.gd`, `flotsam.gd` | Seagulls, bow-riding dolphins, breaching whales, reef mantas, drifting salvage & bottles |
-| `scripts/islands.gd`, `explore.gd` | Procedural normal-mapped islands, Blender landmarks, rotating lighthouse, coins & summit flag |
+| `scripts/islands.gd`, `island_kit.gd`, `explore.gd` | 4-biome sculpted tropical islands, direct Godot procedural coconut palms, branching canopy trees, hibiscus shrubs, grass tufts, mossy boulders, sea-stacks, Port Haven timber pier & landmarks |
 | `scripts/adventure.gd`, `game.gd` | Spyglass discovery, waypoints, Port Haven harbour/painter/voyages, Captain's Log, save data |
 | `scripts/pirate_map.gd`, `hud.gd`, `ui.gd`, `touch.gd`, `icons.gd` | Interactive parchment chart, nautical HUD, spyglass lens, mahogany-and-brass menus, touch UI |
 | `scripts/weather.gd`, `waves.gd`, `nature.gd` | Dynamic weather, thunder, Gerstner waves, wind/current/day-night clock |

@@ -206,7 +206,7 @@ func update_spyglass(delta: float) -> void:
 		var target_pos: Vector3 = data.pos + Vector3(0, maxf(float(data.get("peak", 6.0)) * 0.45, 5.0), 0)
 		var to := target_pos - origin
 		var dist := to.length()
-		if dist < 15.0 or dist > 1550.0:
+		if dist < 15.0 or dist > 2100.0:
 			continue
 		var ang := acos(clampf(dir.dot(to / dist), -1.0, 1.0))
 		if ang < best_ang:
@@ -300,7 +300,7 @@ func _record_discovery(data: Dictionary, via_spyglass := false) -> void:
 func _discover() -> void:
 	for data in nearby(1):
 		var id := Game.key_text(data.key)
-		if not game.data.found.has(id) and _distance(data.pos) < data.radius + 90.0:
+		if not game.data.found.has(id) and _distance(data.pos) < data.radius + 135.0:
 			_record_discovery(data, false)
 
 # ---- custom chart waypoints ----
@@ -351,7 +351,7 @@ func can_land() -> Dictionary:
 	for data in nearby(1):
 		if data.kind != "derelict":
 			var d := _distance(data.pos)
-			if d < data.radius * 1.2 + 45.0 and d < best_d:
+			if d < data.radius * 1.25 + 50.0 and d < best_d:
 				best_d = d
 				best = data
 	return best
@@ -364,13 +364,15 @@ func go_ashore() -> void:
 	var dir := Vector2(away.x, away.z).normalized()
 	landing = main._islands.beach(island, dir)
 	if island.kind != "island":
-		# Row around to a beach a short walk from the sight, with a clear path to it
+		# Row around to a beach a short walk from the sight, with a clear path and safe clearance
 		var sight: Vector3 = main._islands.spot(island, 1.0, maxf(3.0, island.radius * 0.15))
 		var toward := Vector2(sight.x - island.pos.x, sight.z - island.pos.z).normalized()
-		for turn in [0.7, -0.7, 0.4, -0.4, 0.2, 0.0]:
+		var min_clear := 13.5 if island.kind == "port" else 6.5
+		for turn in [0.22, -0.22, 0.38, -0.38, 0.55, -0.55, 0.72, -0.72, 0.0]:
 			dir = toward.rotated(turn)
-			landing = main._islands.beach(island, dir)
-			if main._islands.walkable(island, landing, sight):
+			var cand: Vector3 = main._islands.beach(island, dir)
+			if cand.distance_to(sight) >= min_clear and main._islands.walkable(island, cand, sight):
+				landing = cand
 				break
 	ashore = true
 	var player = main._player
@@ -383,6 +385,8 @@ func go_ashore() -> void:
 	_boat.rotation.y = atan2(dir.x, dir.y)
 	_boat.visible = true
 	_explore().start(island, game.data, landing, ground)
+	if main._combat_ground:
+		main._combat_ground.spawn_island_garrison(island)
 	if island.kind == "port":
 		main._ambience.bell()
 
@@ -411,6 +415,8 @@ func board() -> void:
 	ashore = false
 	_boat.visible = false
 	_explore().stop()
+	if main._combat_ground:
+		main._combat_ground.clear_garrison()
 	main._station = ""
 	var player = main._player
 	player.get_parent().remove_child(player)
@@ -572,9 +578,19 @@ func open_port() -> void:
 		["Repair hull (%d/%d HP) — %d gold" % [roundi(d.hp), roundi(game.max_hull()), repair], func():
 			if game.spend(repair):
 				d.hp = game.max_hull()
+				main._ship.reset_damage_state()
 				main._ambience.bell()
-				main._ui.say("Hull repaired to full strength!")
-			_refresh_port(), repair > 0 and gold >= repair],
+				main._ui.say("Hull repaired and breaches sealed!")
+			_refresh_port(), (repair > 0 or main._ship.breaches > 0) and gold >= repair],
+		["Restock War Supplies (Planks, Rifle Shot & Bandages) — 30 gold", func():
+			if game.spend(30):
+				d["planks"] = maxi(int(d.get("planks", 0)), 12)
+				d["ammo_rifle"] = maxi(int(d.get("ammo_rifle", 0)), 24)
+				d["bandages"] = maxi(int(d.get("bandages", 0)), 5)
+				d["player_hp"] = 100.0
+				main._ambience.coin()
+				main._ui.say("Magazine & medicine chest fully stocked!")
+			_refresh_port(), gold >= 30],
 		["Shipyard & Hull Upgrades", open_shipyard, true],
 		["Swap Ship Model / Fleet (V)", open_ship_swap.bind(true), true],
 		["Sail & Hull Painter (Themes)", open_painter, true],
@@ -674,6 +690,7 @@ func open_log(from_port := false) -> void:
 	var options := [
 		["Distance sailed: %.2f nautical miles   ·   Voyages completed: %d" % [nm, int(d.stats.get("voyages", 0))], null, false],
 		["Islands charted: %d   ·   Summits conquered: %d   ·   Treasure maps: %d" % [d.found.size(), d.summits.size(), d.maps.size()], null, false],
+		["Enemy ships sunk: %d   ·   Island raiders defeated: %d" % [int(d.stats.get("ships_sunk", 0)), int(d.stats.get("raiders_defeated", 0))], null, false],
 		["Wildlife logged: %d   ·   Message bottles read: %d" % [d.wildlife.size(), int(d.stats.get("bottles", 0))], null, false],
 	]
 	if not d.relics.is_empty():
@@ -728,6 +745,12 @@ func open_pause() -> void:
 		["Camera: " + ("Captain View (1st-Person) -> 3rd-Person" if main._camera.first_person else "3rd-Person -> Captain View (1st-Person)") + " (C)", func():
 			main.toggle_captain_view()
 			main._ui.close(), true],
+		["Naval Skirmish: Summon Enemy Corsair Raider", func():
+			main._ui.close()
+			var e: Dictionary = main._combat_naval.spawn_raider_near(155.0, 0.52)
+			if not e.is_empty():
+				main._ambience.bell()
+				main._ui.say("Battle stations! %s sighted off the starboard bow!" % String(e.name)), not ashore],
 		["Swap Ship Mode (V) — " + ShipModel.MODELS.get(cur_model, ShipModel.MODELS["galleon_16c"]).name, open_ship_swap.bind(false), true],
 		["Captain's Log & Relics (J)", open_log.bind(false), true],
 		["Sea Chart (M)", func(): open_chart(true), true],

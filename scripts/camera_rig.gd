@@ -4,6 +4,8 @@ extends Node3D
 var walking := false
 var first_person := false
 var spyglass := false
+var ads := false
+var gunner_look := Callable()
 var _yaw := 0.65
 var _pitch := -0.48
 var _fp_yaw := 0.0
@@ -14,12 +16,13 @@ var _spy_fwd := 29.0
 var _spy_up := 9.2
 var _fov := 70.0
 var _spy_blend := 0.0
+var _ads_blend := 0.0
 var _shake := 0.0
 var _sway_t := 0.0
 var _camera := Camera3D.new()
 
 func _ready() -> void:
-	_camera.far = 1600.0
+	_camera.far = 2200.0
 	_camera.near = 0.08
 	_camera.fov = _fov
 	add_child(_camera)
@@ -50,7 +53,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			zoom(1.0)
 
 func look(drag: Vector2) -> void:
-	var sens := 0.40 if spyglass else (0.72 if first_person else 1.0)
+	if gunner_look.is_valid():
+		gunner_look.call(drag)
+		return
+	var sens := 0.40 if spyglass else (0.50 if ads else (0.72 if first_person else 1.0))
 	if first_person:
 		_fp_yaw -= drag.x * 0.0045 * sens
 		_fp_pitch = clampf(_fp_pitch - drag.y * 0.004 * sens, -1.28, 1.32)
@@ -74,10 +80,22 @@ func step(delta: float, speed_ratio: float) -> void:
 	_sway_t += delta
 	_shake = maxf(_shake - delta * 2.4, 0.0)
 	_spy_blend = move_toward(_spy_blend, 1.0 if spyglass else 0.0, delta * 5.0)
+	_ads_blend = move_toward(_ads_blend, 1.0 if (ads and not spyglass) else 0.0, delta * 7.5)
 	var base_fov := 76.0 if first_person else (lerpf(70.0, 77.0, clampf(speed_ratio, 0.0, 1.0)) if not walking else 68.0)
-	var target_fov := lerpf(base_fov, 21.0, _spy_blend)
+	var target_fov := lerpf(lerpf(base_fov, 45.0, _ads_blend), 21.0, _spy_blend)
 	_fov = lerpf(_fov, target_fov, 1.0 - exp(-10.0 * delta))
 	_camera.fov = _fov
+
+# 1st-Person Cannon Gunner View: peers straight over the iron barrel out the open gunport!
+func follow_gunner(eye_world: Vector3, view_basis: Basis) -> void:
+	var jolt := Basis.from_euler(Vector3(
+		sin(_sway_t * 47.0) * _shake * 0.025,
+		cos(_sway_t * 39.0) * _shake * 0.020,
+		sin(_sway_t * 53.0) * _shake * 0.026
+	), EULER_ORDER_YXZ)
+	global_position = eye_world
+	global_basis = view_basis * jolt
+	_camera.position = Vector3.ZERO
 
 # 1st-Person Captain View: rides ship pitch/roll cleanly when aboard (basis_ref), or level world ashore!
 func follow_first_person(eye_world: Vector3, basis_ref: Basis, walk_bob := 0.0) -> void:

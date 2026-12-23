@@ -12,6 +12,8 @@ var can_use := false
 var menu_open := false
 var chart_open := false
 var ashore := false
+var combat_mode := "helm"  # "helm", "cannon", "walk"
+var weapon := 0
 
 var _stick_finger := -1
 var _stick_origin := Vector2.ZERO
@@ -59,16 +61,22 @@ func _buttons() -> Array:
 		[KEY_V, "SWAP", Vector2(x0 - step * 4.0, 56), r_top],
 		[KEY_0, "SKY", Vector2(x0 - step * 5.0, 56), r_top],
 		[KEY_T, "TIME", Vector2(x0 - step * 6.0, 56), r_top],
-		[KEY_L if ashore else KEY_X, "LIGHT" if ashore else "ANCHOR", Vector2(w - 268, h - 88), 54.0],
-		[KEY_F, "SAIL", Vector2(w - 398, h - 88), 54.0]]
+		[KEY_L if ashore else KEY_X, "LIGHT" if ashore else "ANCHOR", Vector2(w - 268, h - 88), 50.0],
+		[KEY_F, "SAIL", Vector2(w - 388, h - 88), 50.0],
+		[KEY_SPACE, "FIRE", Vector2(w - 112, h - 278 if can_use else h - 142), 68.0]]
+	if combat_mode == "walk" or ashore:
+		out.append([KEY_K, "WEAP", Vector2(w - 246, h - 210), 48.0])
+		out.append([KEY_H, "HEAL", Vector2(w - 360, h - 210), 46.0])
+		if weapon != 0:
+			out.append([KEY_G, "AIM", Vector2(w - 246, h - 322), 48.0])
 	if can_use:
-		out.append([KEY_E, "USE", Vector2(w - 112, h - 142), 78.0])
+		out.append([KEY_E, "USE", Vector2(w - 112, h - 132), 70.0])
 	return out
 
 func _process(_delta: float) -> void:
 	if menu_open or chart_open:
 		release()
-	var st := [can_use, menu_open, chart_open, ashore, _stick_finger, _stick]
+	var st := [can_use, menu_open, chart_open, ashore, combat_mode, weapon, _stick_finger, _stick]
 	if st != _prev_state:
 		_prev_state = st
 		queue_redraw()
@@ -132,9 +140,11 @@ func _input(event: InputEvent) -> void:
 						break
 
 func _draw() -> void:
+	var fire_icon := "cannon" if combat_mode in ["helm", "cannon"] else ("rifle" if weapon == 2 else "sword")
 	var icons := {
 		KEY_ESCAPE: "menu", KEY_M: "map", KEY_C: "eye", KEY_Q: "spyglass", KEY_V: "swap", KEY_0: "cloud",
-		KEY_T: "moon", KEY_X: "anchor", KEY_L: "lantern", KEY_F: "sail", KEY_E: "use"
+		KEY_T: "moon", KEY_X: "anchor", KEY_L: "lantern", KEY_F: "sail", KEY_E: "use",
+		KEY_SPACE: fire_icon, KEY_K: "rifle" if weapon == 1 else "sword", KEY_G: "aim", KEY_H: "heart",
 	}
 	for button in _buttons():
 		draw_circle(button[2], button[3], Color(0.02, 0.05, 0.1, 0.44))

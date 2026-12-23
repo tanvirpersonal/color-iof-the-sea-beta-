@@ -125,11 +125,11 @@ void fragment() {
 		}
 		if (islands[i].w > 0.5) {
 			vec2 idiff = uv - islands[i].xy;
-			float reach = islands[i].z * 1.25 + 48.0;
+			float reach = islands[i].z * 1.25 + 68.0;
 			float d2 = dot(idiff, idiff);
 			if (d2 < reach * reach) {
 				float edge_d = sqrt(d2) - islands[i].z * 0.96 + coast_wobble * 0.35;
-				float s_band = 1.0 - smoothstep(-6.0, 38.0 + islands[i].z * 0.25, edge_d);
+				float s_band = 1.0 - smoothstep(-8.0, 46.0 + islands[i].z * 0.22, edge_d);
 				shallow = max(shallow, s_band);
 				float beach_edge = (1.0 - smoothstep(-3.0, 4.5, abs(edge_d))) * smoothstep(0.32, 0.68, fine_foam + 0.15);
 				if (water_quality >= 1) {

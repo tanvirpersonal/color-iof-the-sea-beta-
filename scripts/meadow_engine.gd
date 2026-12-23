@@ -1,0 +1,264 @@
+extends Node3D
+# Direct integration of the Stylized Meadow (gl_compatibility) grass & wildflower engine for real-scale islands!
+# Streams a deterministic 10m x 10m chunk grid around the Captain ashore:
+# - Lush 7-blade star tufts (~550 tufts per 10x10m meadow chunk on High/Ultra, scaled for Android Low, 0 cost at sea!)
+# - Zero-pop smooth distance grow (INSTANCE_ID + visible_instance_count) & distant blade thickening
+# - Live boot-parting around the Captain + persistent 128x128 fading footpath trail texture
+# - Scattered sunlit ivory meadow wildflowers.
+
+const CHUNK := 10.0
+const GRID_R := 4          # 9x9 chunks = 90m x 90m lush meadow carpet around player!
+const NEAR := 15.0         # full blade density inside 15m
+const FAR := 44.0          # thins smoothly out to 44m
+const FAR_DENSITY := 0.20
+const TRAIL_SIZE := 128
+const TRAIL_SPAN := 84.0
+
+var main: Node
+var _grass_mat := ShaderMaterial.new()
+var _flower_mat := StandardMaterial3D.new()
+var _blade_mesh: ArrayMesh
+var _flower_mesh: SphereMesh
+
+var _chunks := {}  # Vector2i(cx, cz) -> Dictionary {node, flower_node, mm, rect}
+var _center_cell := Vector2i(999999, 999999)
+var _active_island_key := Vector2i(999999, 999999)
+var _per_chunk := 480
+
+var _trail_img := Image.create(TRAIL_SIZE, TRAIL_SIZE, false, Image.FORMAT_RF)
+var _trail_tex: ImageTexture
+var _trail_origin := Vector2.ZERO
+var _fade_timer := 0.0
+
+func setup(owner_node: Node) -> void:
+	main = owner_node
+	_blade_mesh = _build_blade_mesh()
+	_flower_mesh = SphereMesh.new()
+	_flower_mesh.radius = 0.07
+	_flower_mesh.height = 0.14
+	_flower_mesh.radial_segments = 8
+	_flower_mesh.rings = 4
+
+	_flower_mat.albedo_color = Color("#fffdf2")
+	_flower_mat.roughness = 0.9
+
+	_trail_img.fill(Color(0.0, 0.0, 0.0, 1.0))
+	_trail_tex = ImageTexture.create_from_image(_trail_img)
+
+	_grass_mat.shader = preload("res://shaders/meadow_grass.gdshader")
+	_grass_mat.set_shader_parameter("trail", _trail_tex)
+	_grass_mat.set_shader_parameter("base_color", Color("#2a6825"))
+	_grass_mat.set_shader_parameter("tip_color", Color("#a6d84e"))
+	_grass_mat.set_shader_parameter("near_dist", NEAR)
+	_grass_mat.set_shader_parameter("far_dist", FAR)
+	_grass_mat.set_shader_parameter("far_density", FAR_DENSITY)
+	apply_quality(Quality.PRESETS[main.quality])
+
+func apply_quality(preset: Dictionary) -> void:
+	var veg := float(preset.get("veg", 0.7))
+	# Scales cleanly from ~160 tufts/chunk on budget Android Very Low up to 620 tufts/chunk on Ultra!
+	var new_count := clampi(int(lerpf(160.0, 620.0, veg)), 140, 640)
+	if new_count != _per_chunk:
+		_per_chunk = new_count
+		clear_chunks()
+	_grass_mat.set_shader_parameter("per_chunk", float(_per_chunk))
+
+func _build_blade_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 7:
+		var a := float(i) * TAU / 7.0
+		var side := Vector3(cos(a), 0.0, sin(a)) * 0.065
+		var root := Vector3(sin(a), 0.0, -cos(a)) * (0.10 if i % 2 == 0 else 0.26)
+		st.set_uv(Vector2(0.0, 1.0))
+		st.add_vertex(root - side)
+		st.set_uv(Vector2(1.0, 1.0))
+		st.add_vertex(root + side)
+		st.set_uv(Vector2(0.5, 0.0))
+		st.add_vertex(root * 1.9 + Vector3(0.0, 0.78 if i % 2 == 0 else 0.56, 0.0))
+	return st.commit()
+
+func clear_chunks() -> void:
+	for cell in _chunks.keys():
+		var ch: Dictionary = _chunks[cell]
+		if is_instance_valid(ch.node):
+			(ch.node as Node3D).queue_free()
+		if is_instance_valid(ch.flower_node):
+			(ch.flower_node as Node3D).queue_free()
+	_chunks.clear()
+	_center_cell = Vector2i(999999, 999999)
+
+func update(delta: float, cam_pos: Vector3, player_pos: Vector3, ashore: bool, island: Dictionary, wind_power: float, night: float) -> void:
+	if not ashore or island.is_empty():
+		if not _chunks.is_empty():
+			clear_chunks()
+		return
+
+	var ikey: Vector2i = island.get("key", Vector2i.ZERO)
+	if ikey != _active_island_key:
+		_active_island_key = ikey
+		clear_chunks()
+		_trail_origin = Vector2(player_pos.x, player_pos.z)
+		_trail_img.fill(Color(0.0, 0.0, 0.0, 1.0))
+		_trail_tex.update(_trail_img)
+
+	# Keep Stylized Meadow palette responsive to day/sunset/night & wind
+	var day_tint := Color.WHITE.lerp(Color(0.32, 0.44, 0.66), night)
+	_grass_mat.set_shader_parameter("base_color", Color("#2a6825") * day_tint)
+	_grass_mat.set_shader_parameter("tip_color", Color("#a6d84e") * day_tint)
+	_grass_mat.set_shader_parameter("wind_power", wind_power)
+	_grass_mat.set_shader_parameter("actor_pos", player_pos)
+	_grass_mat.set_shader_parameter("trail_center", _trail_origin)
+	_grass_mat.set_shader_parameter("trail_span", TRAIL_SPAN)
+	_flower_mat.albedo_color = Color("#fffdf2") * day_tint
+
+	# Recenter trail window smoothly if player hikes far across a 390m real-scale island
+	if Vector2(player_pos.x, player_pos.z).distance_to(_trail_origin) > TRAIL_SPAN * 0.36:
+		_trail_origin = Vector2(player_pos.x, player_pos.z)
+		_trail_img.fill(Color(0.0, 0.0, 0.0, 1.0))
+
+	_update_trail(player_pos, delta)
+	_stream_chunks(player_pos, island)
+	_update_lod(Vector2(cam_pos.x, cam_pos.z))
+
+func _stream_chunks(player_pos: Vector3, island: Dictionary) -> void:
+	var cell := Vector2i(floori(player_pos.x / CHUNK), floori(player_pos.z / CHUNK))
+	if cell != _center_cell:
+		_center_cell = cell
+		for k in _chunks.keys():
+			if absi(k.x - cell.x) > GRID_R or absi(k.y - cell.y) > GRID_R:
+				var old: Dictionary = _chunks[k]
+				if is_instance_valid(old.node):
+					(old.node as Node3D).queue_free()
+				if is_instance_valid(old.flower_node):
+					(old.flower_node as Node3D).queue_free()
+				_chunks.erase(k)
+
+	# Build up to 6 new chunks per frame (instantaneous on landing, stutter-free while sprinting!)
+	var built := 0
+	for dz in range(-GRID_R, GRID_R + 1):
+		for dx in range(-GRID_R, GRID_R + 1):
+			var c := Vector2i(cell.x + dx, cell.y + dz)
+			if not _chunks.has(c):
+				_chunks[c] = _make_chunk(c, island)
+				built += 1
+				if built >= 12:
+					return
+
+func _make_chunk(cell: Vector2i, island: Dictionary) -> Dictionary:
+	var corner := Vector2(float(cell.x) * CHUNK, float(cell.y) * CHUNK)
+	var rect := Rect2(corner, Vector2(CHUNK, CHUNK))
+	var ipos: Vector3 = island.pos
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(cell) ^ 0x5A17
+
+	var clearing_w := Vector2(1e9, 1e9)
+	if String(island.get("kind", "")) != "island":
+		var s_world: Vector3 = main._islands.spot(island, 1.0, maxf(3.0, float(island.radius) * 0.15))
+		clearing_w = Vector2(s_world.x, s_world.z)
+	var clear_rad := 7.0 if String(island.get("kind", "")) == "port" else 2.6
+
+	var grass_xforms: Array[Transform3D] = []
+	var flower_xforms: Array[Transform3D] = []
+	var centre := Vector3(corner.x + CHUNK * 0.5, 0.0, corner.y + CHUNK * 0.5)
+
+	for i in _per_chunk:
+		var wx := corner.x + rng.randf() * CHUNK
+		var wz := corner.y + rng.randf() * CHUNK
+		if Vector2(wx, wz).distance_to(clearing_w) < clear_rad:
+			continue
+		var lx := wx - ipos.x
+		var lz := wz - ipos.z
+		var y: float = main._islands.height(island, lx, lz)
+		if y < 1.32:
+			continue
+		var sl: float = main._islands._slope(island, lx, lz)
+		if sl > 0.92:
+			continue
+		var sc := rng.randf_range(0.75, 1.32)
+		var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * sc)
+		grass_xforms.append(Transform3D(b, Vector3(wx - centre.x, y - 0.03, wz - centre.z)))
+		if i % 22 == 0 and y > 1.75:
+			var fb := Basis.IDENTITY.scaled(Vector3.ONE * rng.randf_range(0.75, 1.35))
+			flower_xforms.append(Transform3D(fb, Vector3(wx - centre.x, y + 0.54 * sc, wz - centre.z)))
+
+	if grass_xforms.is_empty():
+		return {"node": null, "flower_node": null, "mm": null, "rect": rect}
+
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = _blade_mesh
+	mm.instance_count = grass_xforms.size()
+	for i in grass_xforms.size():
+		mm.set_instance_transform(i, grass_xforms[i])
+
+	var gnode := MultiMeshInstance3D.new()
+	gnode.multimesh = mm
+	gnode.position = centre
+	gnode.material_override = _grass_mat
+	gnode.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(gnode)
+
+	var fnode: MultiMeshInstance3D = null
+	if not flower_xforms.is_empty():
+		var fmm := MultiMesh.new()
+		fmm.transform_format = MultiMesh.TRANSFORM_3D
+		fmm.mesh = _flower_mesh
+		fmm.instance_count = flower_xforms.size()
+		for i in flower_xforms.size():
+			fmm.set_instance_transform(i, flower_xforms[i])
+		fnode = MultiMeshInstance3D.new()
+		fnode.multimesh = fmm
+		fnode.position = centre
+		fnode.material_override = _flower_mat
+		fnode.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fnode.visibility_range_end = FAR + 8.0
+		add_child(fnode)
+
+	return {"node": gnode, "flower_node": fnode, "mm": mm, "rect": rect}
+
+func _update_trail(p: Vector3, dt: float) -> void:
+	if dt <= 0.0:
+		return
+	_fade_timer += dt
+	if _fade_timer >= 0.25:
+		_fade_timer = 0.0
+		for x in TRAIL_SIZE:
+			for y in TRAIL_SIZE:
+				var v := _trail_img.get_pixel(x, y).r
+				if v > 0.0:
+					_trail_img.set_pixel(x, y, Color(maxf(v - 0.02, 0.0), 0.0, 0.0, 1.0))
+	var uv := (Vector2(p.x, p.z) - _trail_origin) / TRAIL_SPAN + Vector2(0.5, 0.5)
+	var c := Vector2i(int(uv.x * TRAIL_SIZE), int(uv.y * TRAIL_SIZE))
+	for ox in range(-1, 2):
+		for oy in range(-1, 2):
+			var q := c + Vector2i(ox, oy)
+			if q.x >= 0 and q.y >= 0 and q.x < TRAIL_SIZE and q.y < TRAIL_SIZE:
+				var stamp := 1.0 if (ox == 0 and oy == 0) else 0.7
+				if stamp > _trail_img.get_pixel(q.x, q.y).r:
+					_trail_img.set_pixel(q.x, q.y, Color(stamp, 0.0, 0.0, 1.0))
+	_trail_tex.update(_trail_img)
+
+func _update_lod(eye: Vector2) -> void:
+	for ch in _chunks.values():
+		var mm = ch.mm
+		if mm == null or not is_instance_valid(ch.node):
+			continue
+		var r: Rect2 = ch.rect
+		var clamped := Vector2(clampf(eye.x, r.position.x, r.end.x), clampf(eye.y, r.position.y, r.end.y))
+		var d := eye.distance_to(clamped)
+		var density := lerpf(1.0, FAR_DENSITY, smoothstep(NEAR, FAR, d))
+		(mm as MultiMesh).visible_instance_count = mini(ceili(float((mm as MultiMesh).instance_count) * density * 1.1), (mm as MultiMesh).instance_count)
+
+func active_chunk_count() -> int:
+	var n := 0
+	for ch in _chunks.values():
+		if ch.mm != null:
+			n += 1
+	return n
+
+func sample_trail_at(world_pos: Vector3) -> float:
+	var uv := (Vector2(world_pos.x, world_pos.z) - _trail_origin) / TRAIL_SPAN + Vector2(0.5, 0.5)
+	var cx := clampi(int(uv.x * TRAIL_SIZE), 0, TRAIL_SIZE - 1)
+	var cy := clampi(int(uv.y * TRAIL_SIZE), 0, TRAIL_SIZE - 1)
+	return _trail_img.get_pixel(cx, cy).r

@@ -33,7 +33,8 @@ func set_prompt(text: String, usable: bool) -> void:
 	_icon = ""
 	for pair in [["wheel", "wheel"], ["sails", "sail"], ["anchor", "anchor"], ["chart", "map"], ["map table", "map"], ["ashore", "down"],
 			["row back", "boat"], ["chest", "chest"], ["search", "chest"], ["salvage", "chest"], ["haul", "chest"],
-			["bell", "coin"], ["harbour", "coin"], ["Gangway", "down"]]:
+			["bell", "coin"], ["harbour", "coin"], ["Gangway", "down"], ["Cannon", "cannon"], ["Deck Gun", "cannon"],
+			["leave gun", "cannon"], ["breach", "repair"], ["restock", "chest"]]:
 		if text.contains(pair[0]):
 			_icon = pair[1]
 			break
@@ -55,7 +56,7 @@ func _bar(at: Vector2, icon: String, value: float, col: Color, icon_col := Color
 const CHIP := Color(0.06, 0.08, 0.12, 0.66)
 const GOLD := Color(0.88, 0.70, 0.36)
 const RED := Color(0.88, 0.24, 0.20)
-const RANGE := 420.0  # metres from the ship to the rim of the little map
+const RANGE := 680.0  # metres from the ship to the rim of the little map (real-scale islands)
 
 func _chip(rect: Rect2, fill := CHIP, border := Color(GOLD, 0.35)) -> void:
 	var box := StyleBoxFlat.new()
@@ -161,6 +162,16 @@ func _minimap(mid: Vector2, ship, places: Array, target: Dictionary, has_custom:
 			land.append(mid + rel + c * (r / RANGE) * 0.65)
 		draw_colored_polygon(shore, Color(0.82, 0.74, 0.5))
 		draw_colored_polygon(land, Color(0.27, 0.5, 0.22))
+	# Hostile Corsair Raider ships on minimap (crimson hull triangles!)
+	if main._combat_naval:
+		for e in main._combat_naval.enemies:
+			var es = e.ship
+			if is_instance_valid(es) and not es.sinking:
+				var erel := Vector2(es.position.x - ship.position.x, es.position.z - ship.position.z) * (r / RANGE)
+				if erel.length() < r - 6.0:
+					var ebow := Vector2(-sin(es.heading), -cos(es.heading))
+					var ep := mid + erel
+					draw_colored_polygon(PackedVector2Array([ep + ebow * 8.5, ep - ebow * 5.5 + ebow.orthogonal() * 5.0, ep - ebow * 5.5 - ebow.orthogonal() * 5.0]), RED)
 	if not target.is_empty():
 		var to := Vector2(target.pos.x - ship.position.x, target.pos.z - ship.position.z) * (r / RANGE)
 		var mark := mid + to.limit_length(r - 10.0)
@@ -195,11 +206,33 @@ func _tag(mid: Vector2, ship, target: Dictionary, kind_label: String, is_custom:
 func _key_hints() -> void:
 	var rows: Array
 	if main._adventure.ashore:
-		rows = [["W A S D", "Walk  (Shift: Sprint)"], ["C", "Captain 1st-person"], ["E / L", "Interact / Lantern"], ["Q / M", "Spyglass / Chart"]]
+		rows = [
+			["W A S D", "Walk  (Shift: Sprint)"],
+			["1 / 2 / 3", "Cutlass / Rifle / Heal"],
+			["Space / G", "Attack / Aim-Parry"],
+			["C / E / M", "1st-Person / Use / Map"],
+		]
+	elif main._station == "cannon":
+		rows = [
+			["A D / W S", "Traverse / Elevate Gun"],
+			["Space / Click", "FIRE 24-Pounder"],
+			["E", "Leave Cannon Station"],
+			["C", "Toggle View"],
+		]
 	elif main._station == "helm":
-		rows = [["W S / A D", "Sails / Steer"], ["C / E", "1st-person / Walk ship"], ["V / B", "Swap ship mode"], ["Q / M / X", "Spy / Chart / Anchor"]]
+		rows = [
+			["W S / A D", "Sails / Steer"],
+			["Space", "Fire Broadside Salvo"],
+			["C / E", "1st-person / Walk ship"],
+			["V / Q / M", "Swap / Spy / Chart"],
+		]
 	else:
-		rows = [["W A S D", "Walk decks & interior"], ["C / E", "1st-person / Interact"], ["V / B", "Swap ship mode"], ["Q / L / M", "Spy / Lantern / Chart"]]
+		rows = [
+			["W A S D", "Walk decks & Gun Deck"],
+			["1 / 2 / Space", "Cutlass / Rifle / Attack"],
+			["C / E", "1st-person / Man Gun"],
+			["Q / L / M", "Spy / Lantern / Chart"],
+		]
 	for i in rows.size():
 		var at := Vector2(24, size.y - 152 + i * 33)
 		_chip(Rect2(at, Vector2(268, 27)))
@@ -325,6 +358,8 @@ func _draw() -> void:
 	elif hull_low:
 		_text(Vector2(24, 260), "Hull low — visit Port Haven or find timber", 14, Color(1.0, 0.56, 0.48))
 
+	_draw_combat_hud(ship, game, spy_b)
+
 	# Touch buttons take the top and bottom right, so things move to make room
 	_sky_chips(Vector2(316, 30) if touch else Vector2(size.x - 170, 28))
 	var map_mid := Vector2(size.x - 100, 215) if touch else Vector2(size.x - 108, size.y - 108)
@@ -374,6 +409,104 @@ func _draw() -> void:
 			_text(Vector2(size.x / 2.0, py + 21), _prompt_text, 15, Color(0.98, 0.94, 0.84), true)
 
 	_draw_pulse()
+
+func _draw_combat_hud(ship, game: Game, spy_b: float) -> void:
+	var cg = main._combat_ground
+	var cn = main._combat_naval
+	if cg == null or cn == null:
+		return
+	var y_cursor := 284.0
+	var p_hp := float(game.data.get("player_hp", 100.0))
+	var armed: bool = cg.weapon != 0
+	# 1. Captain Health Bar & Bandages (shown when armed, ashore near raiders, or wounded)
+	if armed or p_hp < 99.5 or (main._adventure.ashore and not cg.raiders.is_empty()):
+		_bar(Vector2(34, y_cursor), "heart", p_hp / 100.0, Color(0.92, 0.24, 0.28), Color(1.0, 0.55, 0.58))
+		var b_cnt := int(game.data.get("bandages", 0))
+		_text(Vector2(182, y_cursor + 5), "%d HP · %d Heal" % [roundi(p_hp), b_cnt], 13, Color(1.0, 0.88, 0.86))
+		y_cursor += 28.0
+
+	# 2. Equipped Personal Weapon Pill (Cutlass or Flintlock Rifle + reload progress)
+	if armed:
+		var w_icon := "sword" if cg.weapon == 1 else "rifle"
+		var w_label := "Cutlass" + ("  [PARRY]" if cg.blocking else "") if cg.weapon == 1 else (
+			"Flintlock  ·  %d shot" % int(game.data.get("ammo_rifle", 0)) + ("  [AIM]" if cg.is_ads() else ""))
+		_chip(Rect2(24, y_cursor - 10, 214, 28))
+		Icons.draw(self, w_icon, Vector2(40, y_cursor + 4), 10.5, GOLD)
+		_text(Vector2(58, y_cursor + 9), w_label, 14, Color(0.98, 0.92, 0.74))
+		var rel_r: float = cg.weapon_reload_ratio()
+		if rel_r < 0.99:
+			draw_line(Vector2(34, y_cursor + 15), Vector2(34 + 194.0 * rel_r, y_cursor + 15), GOLD, 2.5)
+		y_cursor += 34.0
+
+	# 3. Hull Breach & Flooding Emergency Indicator + Plank Count
+	if ship.breaches > 0 or ship.flood > 0.04:
+		var flash_c := RED if sin(_t * 7.5) > 0.0 else Color(1.0, 0.65, 0.22)
+		var b_txt := "BREACH x%d · Flood %d%% (%d planks)" % [ship.breaches, roundi(ship.flood * 100.0), int(game.data.get("planks", 0))]
+		_chip(Rect2(24, y_cursor - 8, 256, 28), Color(0.24, 0.05, 0.05, 0.86), flash_c)
+		Icons.draw(self, "repair", Vector2(40, y_cursor + 6), 10.0, flash_c)
+		_text(Vector2(56, y_cursor + 11), b_txt, 13, Color(1.0, 0.90, 0.82))
+		y_cursor += 34.0
+
+	# 4. Naval Broadside Readiness Pill when enemy ships are nearby or manning helm/cannons
+	if not main._adventure.ashore and (not cn.enemies.is_empty() or ship.port_reload > 0.01 or ship.stbd_reload > 0.01):
+		var p_txt := "READY" if ship.port_reload <= 0.05 else ("%.1fs" % ship.port_reload)
+		var s_txt := "READY" if ship.stbd_reload <= 0.05 else ("%.1fs" % ship.stbd_reload)
+		var aimed_s: int = cn.aimed_broadside_side(ship, main._camera)
+		var b_line := "%sPort: %s   ·   %sStbd: %s" % ["► " if aimed_s < 0 else "", p_txt, "► " if aimed_s > 0 else "", s_txt]
+		_chip(Rect2(24, y_cursor - 8, 248, 26))
+		Icons.draw(self, "cannon", Vector2(40, y_cursor + 5), 10.0, GOLD)
+		_text(Vector2(56, y_cursor + 10), b_line, 13, Color(0.95, 0.90, 0.76))
+
+	# 5. Aiming Crosshair for Cannon Gunport Sight or Flintlock Iron-Sights
+	if spy_b < 0.1:
+		var mid := size / 2.0
+		if main._station == "cannon" and bool(cn.is_manning_cannon()):
+			var ready: bool = float(cn.manned_reload_left()) <= 0.05
+			var rc := Color(0.98, 0.86, 0.42, 0.88) if ready else Color(1.0, 0.40, 0.32, 0.72)
+			draw_arc(mid, 16.0, 0, TAU, 28, rc, 1.8, true)
+			for d in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP]:
+				draw_line(mid + d * 8.0, mid + d * 24.0, rc, 1.6, true)
+			# Ballistic range drop ticks below center
+			for drop_y in [12.0, 24.0, 38.0]:
+				draw_line(mid + Vector2(-6.0, drop_y), mid + Vector2(6.0, drop_y), Color(rc, 0.65), 1.4, true)
+		elif armed:
+			var spread := 5.0 if cg.is_ads() else 12.0
+			var wc := Color(1.0, 0.94, 0.76, 0.85)
+			for d in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+				draw_line(mid + d * spread, mid + d * (spread + 7.0), wc, 1.6, true)
+
+	# 6. 3D-Projected Enemy Ship & Island Raider Health Bars
+	var cam3d: Camera3D = main._camera._camera
+	for e in cn.enemies:
+		var es = e.ship
+		if not is_instance_valid(es) or es.sinking:
+			continue
+		var wpos: Vector3 = es.position + Vector3(0, 11.5, 0)
+		var dist := wpos.distance_to(cam3d.global_position)
+		if dist < 340.0 and not cam3d.is_position_behind(wpos):
+			var sp := cam3d.unproject_position(wpos)
+			var ratio := clampf(float(e.hp) / maxf(float(e.max_hp), 1.0), 0.0, 1.0)
+			_chip(Rect2(sp.x - 58, sp.y - 22, 116, 26), Color(0.08, 0.04, 0.04, 0.82), Color(RED, 0.75))
+			_text(Vector2(sp.x, sp.y - 8), String(e.name), 12, Color(1.0, 0.85, 0.80), true)
+			draw_line(Vector2(sp.x - 48, sp.y - 2), Vector2(sp.x + 48, sp.y - 2), Color(0, 0, 0, 0.55), 4.0)
+			draw_line(Vector2(sp.x - 48, sp.y - 2), Vector2(sp.x - 48 + 96.0 * ratio, sp.y - 2), RED, 4.0)
+
+	if main._adventure.ashore:
+		for r in cg.raiders:
+			if float(r.hp) <= 0.0:
+				continue
+			var rn := r.node as Node3D
+			if not is_instance_valid(rn):
+				continue
+			var rpos := rn.global_position + Vector3(0, 2.15, 0)
+			var rdist := rpos.distance_to(cam3d.global_position)
+			if rdist < 48.0 and (bool(r.alert) or float(r.hp) < float(r.max_hp)) and not cam3d.is_position_behind(rpos):
+				var sp := cam3d.unproject_position(rpos)
+				var ratio := clampf(float(r.hp) / maxf(float(r.max_hp), 1.0), 0.0, 1.0)
+				var bw := 78.0 if bool(r.is_captain) else 60.0
+				_text(Vector2(sp.x, sp.y - 8), String(r.name), 12, GOLD if bool(r.is_captain) else Color(1.0, 0.84, 0.80), true)
+				draw_line(Vector2(sp.x - bw * 0.5, sp.y - 2), Vector2(sp.x + bw * 0.5, sp.y - 2), Color(0, 0, 0, 0.6), 4.0)
+				draw_line(Vector2(sp.x - bw * 0.5, sp.y - 2), Vector2(sp.x - bw * 0.5 + bw * ratio, sp.y - 2), RED, 4.0)
 
 func _draw_pulse() -> void:
 	if _hurt_flash > 0.0:

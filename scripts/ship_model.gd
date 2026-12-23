@@ -56,12 +56,14 @@ const MODELS := {
 
 const CLASSIC_STATIONS_USE := {
 	"helm": Vector2(0, 5.2), "sails": Vector2(1.2, 1.8), "anchor": Vector2(0, -5.6),
-	"chart": Vector2(-1.3, -0.4), "gangway": Vector2(2.0, -2.6)}
+	"chart": Vector2(-1.3, -0.4), "gangway": Vector2(2.0, -2.6),
+	"ammo_crate": Vector2(0.0, -3.4)}
 
 const GALLEON_STATIONS_USE := {
 	"helm": Vector2(0.0, 5.95), "sails": Vector2(1.35, -0.8), "anchor": Vector2(0.0, -9.55),
 	"chart": Vector2(0.0, 7.55), "gangway": Vector2(3.1, -1.8),
-	"bell": Vector2(0.0, -8.45), "cabin_chest": Vector2(1.75, 10.25)}
+	"bell": Vector2(0.0, -8.45), "cabin_chest": Vector2(1.75, 10.25),
+	"ammo_crate": Vector2(0.0, -6.4)}
 
 # Kept for any legacy callers referencing ShipModel.STATIONS_USE
 const STATIONS_USE := CLASSIC_STATIONS_USE
@@ -129,6 +131,13 @@ var _g16_chest_lid: Node3D
 var _g16_door_open := 0.0
 var _g16_chest_open := 0.0
 
+# Phase 2 interactive broadside cannons, Cargo Hold hull breach markers & bilge water plane
+var cannons: Array[Dictionary] = []
+var breach_nodes: Array[Node3D] = []
+var breach_spots: Array[Vector3] = []
+var _bilge_water: MeshInstance3D
+var _ammo_crate_node: Node3D
+
 var _hull := _wood(Color(0.28, 0.15, 0.068), 0.24, 1, true)
 var _timber := _wood(Color(0.22, 0.12, 0.055), 0.28, 1)
 var _deck := _wood(Color(0.47, 0.34, 0.19), 0.25, 0)
@@ -152,7 +161,7 @@ func station_pos(station: String) -> Vector3:
 	var table := stations_use()
 	var p: Vector2 = table.get(station, Vector2.ZERO)
 	if model_id == "galleon_16c":
-		var hint_y := 5.55 if station == "helm" else (4.85 if station in ["anchor", "bell"] else (3.05 if station in ["chart", "cabin_chest"] else 2.95))
+		var hint_y := 5.55 if station == "helm" else (4.85 if station in ["anchor", "bell"] else (3.05 if station in ["chart", "cabin_chest"] else (-2.15 if station == "ammo_crate" else 2.95)))
 		return Vector3(p.x, deck_height(p.x, p.y, hint_y), p.y)
 	return Vector3(p.x, deck_height(p.x, p.y, 2.5), p.y)
 
@@ -221,6 +230,11 @@ func _clear_holder() -> void:
 	_g16_door_l = null
 	_g16_door_r = null
 	_g16_chest_lid = null
+	cannons.clear()
+	breach_nodes.clear()
+	breach_spots.clear()
+	_bilge_water = null
+	_ammo_crate_node = null
 
 # ---------------- 16TH-CENTURY PIRATE GALLEON ----------------
 
@@ -401,6 +415,7 @@ func _build_galleon_16c() -> void:
 	bow_lamp.set_meta("zone", "ext")
 	holder.add_child(bow_lamp)
 	lamps.append(bow_lamp)
+	_register_g16_cannons_and_hold(scene)
 
 # ---------------- CLASSIC 18TH-CENTURY BRIGANTINE ----------------
 
@@ -431,6 +446,7 @@ func _build_classic() -> void:
 	_build_flag()
 	_build_lamps()
 	_build_anchor()
+	_build_classic_cannons_and_hold()
 
 # ---------------- SHARED ANIMATION & THEME API ----------------
 
@@ -612,6 +628,208 @@ func _build_anchor() -> void:
 	anchor_chain.material_override = _iron
 	holder.add_child(anchor_chain)
 	set_anchor_drop(0.0)
+
+# ---------------- PHASE 2: BROADSIDE CANNONS, RECOIL & HULL BREACHES ----------------
+
+func _register_g16_cannons_and_hold(scene: Node3D) -> void:
+	cannons.clear()
+	for side_info in [["Port", -1, "port"], ["Stbd", 1, "stbd"]]:
+		var side_tag: String = side_info[0]
+		var side_sign: int = int(side_info[1])  # -1 = Port (-X in ship.body), +1 = Starboard (+X in ship.body)
+		var prefix: String = side_info[2]
+		for idx in range(1, 7):
+			var bname := "INT_Cannon_Barrel_%s_%02d" % [side_tag, idx]
+			var barrel := scene.find_child(bname, true, false) as Node3D
+			if barrel == null:
+				continue
+			# Note: scene is rotated PI around Y inside holder (ship.body), so ship_local = (-barrel.x, barrel.y, -barrel.z)
+			var abs_bx := absf(barrel.position.x)
+			var bz := -barrel.position.z
+			var recoil_dir_scene := Vector3(-signf(barrel.position.x), 0.0, 0.0)
+			cannons.append({
+				"id": "%s_%d" % [prefix, idx],
+				"label": "%s Cannon #%d" % ["Port" if side_sign < 0 else "Starboard", idx],
+				"side": side_sign,
+				"index": idx,
+				"barrel": barrel,
+				"barrel_base": barrel.position,
+				"recoil_axis": recoil_dir_scene,
+				"stand_pos": Vector3(float(side_sign) * maxf(abs_bx - 1.55, 0.65), 0.45, bz),
+				"muzzle_local": Vector3(float(side_sign) * (abs_bx + 1.42), 1.46, bz),
+				"eye_local": Vector3(float(side_sign) * (abs_bx - 0.62), 1.72, bz),
+				"recoil": 0.0,
+				"reload": 0.0,
+			})
+	# Cargo Hold hull breach stations + rising bilge water plane + ammunition & plank supply crate
+	var hold_breaches := [
+		Vector3(-2.15, -1.85, -5.8),
+		Vector3(2.15, -1.85, -1.6),
+		Vector3(-2.05, -1.85, 2.6),
+		Vector3(1.95, -1.85, 6.4),
+	]
+	_build_breach_markers(hold_breaches, -2.15, Vector2(4.6, 17.5))
+	_build_supply_crate(Vector3(0.0, -2.15, -6.4))
+
+func _build_classic_cannons_and_hold() -> void:
+	cannons.clear()
+	var z_slots := [-2.2, 0.0, 2.1]
+	for side_info in [[-1, "port", "Port"], [1, "stbd", "Starboard"]]:
+		var side_sign: int = int(side_info[0])
+		var prefix: String = side_info[1]
+		var s_name: String = side_info[2]
+		for i in z_slots.size():
+			var cz: float = z_slots[i]
+			var sample_y := deck_height(0.55 * float(side_sign), cz, 2.5)
+			var deck_y := sample_y if is_finite(sample_y) else 1.55
+			var cx := float(side_sign) * 1.48
+			var carriage := Node3D.new()
+			carriage.position = Vector3(cx, deck_y, cz)
+			holder.add_child(carriage)
+			# Oak naval carriage cheeks
+			MeshKit.add(carriage, MeshKit.box(Vector3(0.68, 0.36, 0.48)), Color(0.28, 0.16, 0.08), Vector3(0, 0.20, 0))
+			# Tapered cast-iron 12-pounder barrel
+			var barrel := Node3D.new()
+			barrel.position = Vector3(cx, deck_y + 0.44, cz)
+			holder.add_child(barrel)
+			var b_mesh := MeshKit.add(barrel, MeshKit.cylinder(0.11, 0.15, 1.35, 10), Color(0.15, 0.15, 0.17),
+				Vector3(float(side_sign) * 0.22, 0.0, 0.0), Vector3(0, 0, -90.0 * float(side_sign)))
+			b_mesh.material_override = _iron
+			cannons.append({
+				"id": "%s_%d" % [prefix, i + 1],
+				"label": "%s Deck Gun #%d" % [s_name, i + 1],
+				"side": side_sign,
+				"index": i + 1,
+				"barrel": barrel,
+				"barrel_base": barrel.position,
+				"recoil_axis": Vector3(-float(side_sign), 0.0, 0.0),
+				"stand_pos": Vector3(float(side_sign) * 0.72, deck_y, cz),
+				"muzzle_local": Vector3(float(side_sign) * 2.38, deck_y + 0.46, cz),
+				"eye_local": Vector3(float(side_sign) * 1.02, deck_y + 0.88, cz),
+				"recoil": 0.0,
+				"reload": 0.0,
+			})
+	var deck_breaches: Array[Vector3] = []
+	for pair in [Vector2(-1.15, -1.5), Vector2(1.15, 1.1), Vector2(-1.05, 2.6), Vector2(0.95, -2.8)]:
+		var sy := deck_height(pair.x * 0.5, pair.y, 2.5)
+		deck_breaches.append(Vector3(pair.x, (sy if is_finite(sy) else 1.55) + 0.05, pair.y))
+	var crate_y := deck_height(0.0, -3.1, 2.5)
+	_build_breach_markers(deck_breaches, 0.45, Vector2(2.6, 9.5))
+	_build_supply_crate(Vector3(0.0, crate_y if is_finite(crate_y) else 1.55, -3.1))
+
+func _build_breach_markers(positions: Array, bilge_floor_y: float, bilge_size: Vector2) -> void:
+	breach_nodes.clear()
+	breach_spots.clear()
+	for pos_v in positions:
+		var p: Vector3 = pos_v
+		breach_spots.append(p)
+		var bnode := Node3D.new()
+		bnode.position = p
+		bnode.visible = false
+		holder.add_child(bnode)
+		# Splintered hull gap + foaming seawater spray jet indicator
+		MeshKit.add(bnode, MeshKit.box(Vector3(0.24, 0.58, 0.72)), Color(0.06, 0.05, 0.04), Vector3(0, 0.25, 0))
+		MeshKit.add(bnode, MeshKit.box(Vector3(0.32, 0.14, 0.85)), Color(0.42, 0.25, 0.11), Vector3(0, 0.52, 0), Vector3(12, 0, 8))
+		var spray := MeshKit.add(bnode, MeshKit.cylinder(0.08, 0.26, 0.75, 8), Color(0.48, 0.84, 0.96),
+			Vector3(-signf(p.x) * 0.35, 0.28, 0.0), Vector3(0, 0, 72.0 * signf(p.x)))
+		var smat := StandardMaterial3D.new()
+		smat.albedo_color = Color(0.55, 0.88, 0.98, 0.78)
+		smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		smat.emission_enabled = true
+		smat.emission = Color(0.30, 0.68, 0.88)
+		smat.emission_energy_multiplier = 0.85
+		spray.material_override = smat
+		breach_nodes.append(bnode)
+	# Rising bilge floodwater plane inside the Cargo Hold
+	var plane := PlaneMesh.new()
+	plane.size = bilge_size
+	_bilge_water = MeshInstance3D.new()
+	_bilge_water.mesh = plane
+	var wmat := StandardMaterial3D.new()
+	wmat.albedo_color = Color(0.08, 0.32, 0.38, 0.74)
+	wmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	wmat.roughness = 0.18
+	wmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_bilge_water.material_override = wmat
+	_bilge_water.position = Vector3(0.0, bilge_floor_y - 0.1, 0.4)
+	_bilge_water.visible = false
+	holder.add_child(_bilge_water)
+
+func _build_supply_crate(pos: Vector3) -> void:
+	_ammo_crate_node = Node3D.new()
+	_ammo_crate_node.position = pos
+	holder.add_child(_ammo_crate_node)
+	MeshKit.add(_ammo_crate_node, MeshKit.box(Vector3(0.95, 0.56, 0.68)), Color(0.34, 0.21, 0.10), Vector3(0, 0.28, 0))
+	MeshKit.add(_ammo_crate_node, MeshKit.box(Vector3(0.99, 0.08, 0.72)), Color(0.16, 0.16, 0.18), Vector3(0, 0.46, 0))
+	# Stacked iron cannonballs beside crate
+	for offset in [Vector3(-0.22, 0.62, 0.0), Vector3(0.0, 0.62, 0.0), Vector3(0.22, 0.62, 0.0), Vector3(-0.11, 0.78, 0.0)]:
+		var ball := SphereMesh.new()
+		ball.radius = 0.10
+		ball.height = 0.20
+		var mi := MeshInstance3D.new()
+		mi.mesh = ball
+		mi.material_override = _iron
+		mi.position = offset
+		_ammo_crate_node.add_child(mi)
+
+func nearest_cannon(local_pos: Vector3, max_dist := 1.85) -> int:
+	var best := -1
+	var best_d := max_dist
+	for i in cannons.size():
+		var c: Dictionary = cannons[i]
+		var sp: Vector3 = c.stand_pos
+		if absf(local_pos.y - sp.y) > 1.15:
+			continue
+		var d := Vector2(local_pos.x - sp.x, local_pos.z - sp.z).length()
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+func nearest_active_breach(local_pos: Vector3, active_count: int, max_dist := 2.6) -> int:
+	var count := mini(active_count, breach_spots.size())
+	var best := -1
+	var best_d := max_dist
+	for i in count:
+		var bp: Vector3 = breach_spots[i]
+		if absf(local_pos.y - bp.y) > 1.4:
+			continue
+		var d := Vector2(local_pos.x - bp.x, local_pos.z - bp.z).length()
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+func trigger_cannon_recoil(idx: int, reload_sec := 3.2) -> void:
+	if idx < 0 or idx >= cannons.size():
+		return
+	cannons[idx]["recoil"] = 1.0
+	cannons[idx]["reload"] = reload_sec
+
+func update_cannons_and_breaches(delta: float, time: float, active_breaches: int, flood: float) -> void:
+	for i in cannons.size():
+		var c: Dictionary = cannons[i]
+		var rel: float = maxf(float(c.reload) - delta, 0.0)
+		var rec: float = move_toward(float(c.recoil), 0.0, delta * 1.65)
+		c["reload"] = rel
+		c["recoil"] = rec
+		var barrel := c.barrel as Node3D
+		if is_instance_valid(barrel):
+			var base: Vector3 = c.barrel_base
+			var axis: Vector3 = c.recoil_axis
+			barrel.position = base + axis * (rec * 0.58)
+	for i in breach_nodes.size():
+		var bnode := breach_nodes[i]
+		if is_instance_valid(bnode):
+			var show := i < active_breaches
+			bnode.visible = show
+			if show and bnode.get_child_count() >= 3:
+				var spray := bnode.get_child(2) as Node3D
+				if spray:
+					spray.scale.y = 0.82 + 0.28 * sin(time * 9.5 + float(i) * 1.7)
+	if is_instance_valid(_bilge_water):
+		var floor_y := -2.15 if model_id == "galleon_16c" else 0.45
+		_bilge_water.visible = flood > 0.02 and model_id == "galleon_16c"
+		_bilge_water.position.y = floor_y + flood * 0.95 + sin(time * 2.4) * 0.03
 
 func _apply_materials(node: Node, palette: Dictionary) -> void:
 	if node is MeshInstance3D and node.mesh:

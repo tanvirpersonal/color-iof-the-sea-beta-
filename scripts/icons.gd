@@ -92,6 +92,32 @@ static func draw(c: CanvasItem, name: String, p: Vector2, r: float, col := Color
 			line.call(bot_arc)
 			c.draw_arc(p, r * 0.28, 0, TAU, 16, col, w, true)
 			c.draw_circle(p, r * 0.12, col)
+		"cannon":
+			line.call([Vector2(-0.85, 0.1), Vector2(0.85, -0.35), Vector2(0.92, -0.05), Vector2(-0.75, 0.45), Vector2(-0.85, 0.1)])
+			c.draw_arc(p + Vector2(-0.25, 0.52) * r, r * 0.30, 0, TAU, 14, col, w, true)
+			c.draw_circle(p + Vector2(-0.92, 0.28) * r, r * 0.13, col)
+		"sword":
+			line.call([Vector2(-0.72, 0.72), Vector2(0.78, -0.78)])
+			line.call([Vector2(-0.55, 0.15), Vector2(-0.15, 0.55)])
+			c.draw_arc(p + Vector2(-0.52, 0.52) * r, r * 0.22, -PI * 0.25, PI * 0.75, 10, col, w, true)
+		"rifle":
+			line.call([Vector2(-0.9, 0.45), Vector2(-0.35, 0.15), Vector2(0.92, -0.45)])
+			line.call([Vector2(-0.9, 0.45), Vector2(-0.72, 0.72), Vector2(-0.28, 0.25)])
+			line.call([Vector2(-0.15, 0.05), Vector2(-0.08, -0.22)])
+		"skull":
+			c.draw_arc(p + Vector2(0, -0.15) * r, r * 0.58, PI * 0.82, TAU + PI * 0.18, 18, col, w, true)
+			line.call([Vector2(-0.34, 0.28), Vector2(-0.34, 0.68), Vector2(0.34, 0.68), Vector2(0.34, 0.28)])
+			c.draw_circle(p + Vector2(-0.22, -0.15) * r, r * 0.13, col)
+			c.draw_circle(p + Vector2(0.22, -0.15) * r, r * 0.13, col)
+		"repair":
+			line.call([Vector2(-0.75, 0.75), Vector2(0.35, -0.35)])
+			line.call([Vector2(0.05, -0.65), Vector2(0.68, -0.02), Vector2(0.48, 0.18), Vector2(-0.15, -0.45), Vector2(0.05, -0.65)])
+		"aim":
+			c.draw_arc(p, r * 0.68, 0, TAU, 24, col, w, true)
+			for d in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+				line.call([d * 0.32, d * 0.92])
+		"heart":
+			line.call([Vector2(0, 0.78), Vector2(-0.82, -0.05), Vector2(-0.52, -0.68), Vector2(0, -0.30), Vector2(0.52, -0.68), Vector2(0.82, -0.05), Vector2(0, 0.78)])
 		_:  # use
 			c.draw_arc(p, r * 0.75, 0, TAU, 24, col, w, true)
 			c.draw_circle(p, r * 0.3, col)
