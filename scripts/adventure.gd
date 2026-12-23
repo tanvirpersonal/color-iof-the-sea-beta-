@@ -168,6 +168,7 @@ func explore(delta: float) -> String:
 	var found: String = _explore().update(delta, main._player.position, game)
 	if found != "":
 		main._ui.say(found)
+		main._ambience.coin()
 		save()
 	return _explore().status()
 
@@ -184,6 +185,8 @@ func board() -> void:
 
 func ground(x: float, z: float) -> float:
 	var h: float = main._islands.height(island, x - island.pos.x, z - island.pos.z)
+	if main._islands.blocked(island, x, z) and Vector2(x - landing.x, z - landing.z).length() > 3.0:
+		return INF  # a tree or a boulder stands here
 	return h if h > -0.2 else -INF
 
 func terrain(x: float, z: float) -> float:

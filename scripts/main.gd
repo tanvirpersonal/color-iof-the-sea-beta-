@@ -28,6 +28,8 @@ var _touch: Control
 var _station := "helm"  # "helm" while steering, "" while walking
 var _action := Callable()
 
+var _ambience: Node
+
 func _ready() -> void:
 	_setup_input()
 	_setup_sky()
@@ -53,6 +55,8 @@ func _ready() -> void:
 	add_child(_adventure)
 	_adventure.setup(self)
 	set_quality(Quality.load_level())
+	_ambience = preload("res://scripts/ambience.gd").new()
+	add_child(_ambience)
 
 func set_quality(level: int) -> void:
 	quality = level
@@ -86,6 +90,11 @@ func _process(delta: float) -> void:
 	# Water follows the ship, snapped to the grid so waves do not shimmer
 	_water.position = Vector3(snappedf(_ship.position.x, CELL), 0, snappedf(_ship.position.z, CELL))
 	_update_captain(delta)
+	_islands.set_wind(Nature.wind_power)
+	var close := 0.0
+	for data in _adventure.nearby(1):
+		close = maxf(close, clampf(1.0 - (data.pos.distance_to(_ship.position) - data.radius) / 150.0, 0.0, 1.0))
+	_ambience.update(delta, close, _weather.storm)
 func _stand_at(station: String) -> void:
 	var p: Vector2 = ShipModel.STATIONS_USE[station]
 	_player.position = Vector3(p.x, _ship.model.deck_height(p.x, p.y), p.y)

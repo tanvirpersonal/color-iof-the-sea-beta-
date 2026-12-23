@@ -13,6 +13,7 @@ var _queue: Array[Vector2i] = []
 var _center := Vector2i(999999, 999999)
 var _noise := FastNoiseLite.new()
 var _ground := ShaderMaterial.new()
+var _leaves: Array[ShaderMaterial] = []
 var _plants := {}  # name -> Mesh
 var _rock := SphereMesh.new()
 var _palm_mesh: Mesh
@@ -28,13 +29,16 @@ func _ready() -> void:
 		var scene: Node = load("res://models/%s.glb" % n).instantiate()
 		_plants[n] = (scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
 		scene.free()
-		# Leaves close to the camera thin out, so the captain stays visible
-		for s in _plants[n].get_surface_count():
-			var leaf := _plants[n].surface_get_material(s) as BaseMaterial3D
-			if leaf:
-				leaf.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER
-				leaf.distance_fade_min_distance = 4.0
-				leaf.distance_fade_max_distance = 10.0
+		for k in _plants[n].get_surface_count():
+			var old := _plants[n].surface_get_material(k) as BaseMaterial3D
+			if old:
+				var bendy := ShaderMaterial.new()
+				bendy.shader = preload("res://shaders/foliage.gdshader")
+				bendy.set_shader_parameter("tint", old.albedo_color)
+				if old.albedo_texture:
+					bendy.set_shader_parameter("leaf", old.albedo_texture)
+				_plants[n].surface_set_material(k, bendy)
+				_leaves.append(bendy)
 	_rock.radius = 1.0
 	_rock.height = 1.4
 	_rock.radial_segments = 7
@@ -200,6 +204,7 @@ func _make(key: Vector2i) -> Node3D:
 	ground.material_override = _ground
 	island.add_child(ground)
 	_plant_palms(island, rng, r)
+	island.get_meta("info").solids = []
 	var few := 0.5 if OS.has_feature("mobile") else 1.0
 	_scatter(island, rng, _plants.jungle_tree, int(r * 1.6 * few), Vector2(2.2, r * 0.35), Vector2(0.8, 1.4))
 	_scatter(island, rng, _plants.tropical_fern, int(r * 3.0 * few), Vector2(1.6, r * 0.3), Vector2(0.7, 1.5))
@@ -303,6 +308,10 @@ func _scatter(island: Node3D, rng: RandomNumberGenerator, mesh: Mesh, tries: int
 	mm.instance_count = spots.size()
 	for i in spots.size():
 		mm.set_instance_transform(i, spots[i])
+		# Trunks and boulders are solid; ferns can be walked through
+		if mesh != _plants.tropical_fern:
+			var fat := (0.8 if mesh == _rock else 0.5) * spots[i].basis.get_scale().x
+			data.solids.append(Vector3(island.position.x + spots[i].origin.x, island.position.z + spots[i].origin.z, fat))
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = mm
 	island.add_child(node)
@@ -319,6 +328,16 @@ func outline(data: Dictionary) -> PackedVector2Array:
 			points.append(dir * d)
 		data.coast = points
 	return data.coast
+
+func set_wind(amount: float) -> void:
+	for leaf in _leaves:
+		leaf.set_shader_parameter("wind", amount)
+
+func blocked(data: Dictionary, x: float, z: float) -> bool:
+	for s in data.get("solids", []):
+		if Vector2(x - s.x, z - s.y).length_squared() < s.z * s.z:
+			return true
+	return false
 
 # Sandy point where the boat lands, coming in along a direction from the island centre
 func beach(data: Dictionary, dir: Vector2) -> Vector3:
