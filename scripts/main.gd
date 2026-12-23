@@ -70,6 +70,24 @@ func _exit_tree() -> void:
 	PirateMap.cleanup()
 	MeshKit.cleanup()
 
+var _tune_in := 0.0
+
+# Once a second, spend less on detail that the dark, rain or fog would hide anyway
+func _tune_detail(delta: float) -> void:
+	_tune_in -= delta
+	if _tune_in > 0.0:
+		return
+	_tune_in = 1.0
+	var night: float = Nature.night()
+	var hidden := clampf(maxf(maxf(_weather.fog, _weather.storm * 0.8), night * 0.7), 0.0, 1.0)
+	var preset: Dictionary = Quality.PRESETS[quality]
+	# Thick cloud and fog leave no sharp shadows to draw
+	_sun.shadow_enabled = preset.shadow > 0.0 and _weather.storm < 0.7 and _weather.fog < 0.6 and night < 0.7
+	_sun.directional_shadow_max_distance = maxf(preset.shadow * (1.0 - 0.5 * hidden), 1.0)
+	get_viewport().mesh_lod_threshold = 2.0 + 4.0 * hidden
+	_islands.set_detail(1.0 - 0.45 * hidden, 320.0 if _weather.fog > 0.7 else 0.0)
+	_wildlife.set_density(preset.particles * (1.0 - 0.6 * hidden))
+
 func set_quality(level: int) -> void:
 	quality = level
 	var preset: Dictionary = Quality.PRESETS[level]
@@ -123,6 +141,7 @@ func _process(delta: float) -> void:
 	_update_captain(delta)
 	_adventure.update_spyglass(delta)
 	_islands.set_wind(Nature.wind_power)
+	_tune_detail(delta)
 	var close := 0.0
 	for data in nearby_places:
 		close = maxf(close, clampf(1.0 - (data.pos.distance_to(_ship.position) - data.radius) / 150.0, 0.0, 1.0))

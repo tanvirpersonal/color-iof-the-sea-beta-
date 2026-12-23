@@ -471,6 +471,7 @@ func _batch(island: Node3D, mesh: Mesh, spots: Array[Transform3D], reach: float,
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = mm
 		node.position = centre
+		node.set_meta("reach", reach)
 		if reach > 0.0:
 			node.visibility_range_end = reach
 			node.visibility_range_end_margin = 15.0
@@ -490,6 +491,16 @@ func outline(data: Dictionary) -> PackedVector2Array:
 			points.append(dir * d)
 		data.coast = points
 	return data.coast
+
+# sight: 1 in clear daylight, smaller when night or bad weather hides the distance.
+# limit: how far anything can be seen at all through fog (0 = no limit)
+func set_detail(sight: float, limit: float) -> void:
+	for node in find_children("*", "MultiMeshInstance3D", true, false):
+		var reach: float = node.get_meta("reach", 0.0) * sight
+		if limit > 0.0:
+			reach = minf(reach, limit) if reach > 0.0 else limit
+		node.visibility_range_end = reach
+		node.visibility_range_end_margin = 15.0
 
 func set_wind(amount: float) -> void:
 	for leaf in _leaves:
