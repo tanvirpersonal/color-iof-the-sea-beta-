@@ -2,7 +2,7 @@ extends Node3D
 # Weather engine: states that follow one another naturally, each part changing at its own pace.
 # Keys: 1 clear, 2 rain, 3 storm, 4 fog, 0 automatic.
 
-const RATE := 22050
+const RATE := 16000
 signal thunder_clapped(intensity: float)
 
 # storm = darkness of the sky and sea, then cloud cover, rainfall, mist, wind strength
@@ -51,10 +51,10 @@ func _ready() -> void:
 	_setup_rain()
 	_setup_splashes()
 	_setup_gusts()
-	# Sounds are generated here, no audio files needed
-	_wind_sound.stream = _make_noise(4.0, 0.03, true, false)
-	_rain_sound.stream = _make_noise(3.0, 0.6, true, false)
-	_thunder.stream = _make_noise(4.0, 0.012, false, true)
+	# Sounds are generated here, no audio files needed (compact loops for fast mobile startup)
+	_wind_sound.stream = _make_noise(2.0, 0.04, true, false)
+	_rain_sound.stream = _make_noise(1.8, 0.65, true, false)
+	_thunder.stream = _make_noise(2.8, 0.016, false, true)
 	for player in [_wind_sound, _rain_sound, _thunder]:
 		add_child(player)
 	_wind_sound.play()
@@ -182,9 +182,9 @@ func update(delta: float, center: Vector3) -> void:
 	_rain_sound.volume_db = linear_to_db(maxf(rain * 0.5, 0.0001))
 
 func set_density(share: float) -> void:
-	_rain.amount = roundi(8000 * share)
-	_splash.amount = roundi(900 * share)
-	_gusts.amount = roundi(140 * share)
+	_rain.amount = maxi(120, roundi(8000 * share))
+	_splash.amount = maxi(24, roundi(900 * share))
+	_gusts.amount = maxi(10, roundi(140 * share))
 
 func _setup_rain() -> void:
 	_rain_mat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX

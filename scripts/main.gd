@@ -2,6 +2,14 @@ extends Node3D
 
 var quality := 2  # graphics preset, see quality.gd
 var CELL := 2.0  # finest water vertex spacing
+var _water_far := 1500.0
+var gfx_opts := {"auto_scale": true, "fps_cap": 0}
+var _target_scale := 1.0
+var _cur_scale := 1.0
+var _gov_frames := 0
+var _gov_elapsed := 0.0
+var _low_fps_streak := 0
+var _bg_paused := false
 
 var _time := 0.0
 var _sounds := preload("res://scripts/ship_sounds.gd").new()
@@ -67,7 +75,39 @@ func _ready() -> void:
 	_wildlife.whale_breached.connect(func(_pos): _ambience.whale_call())
 	_flotsam.collected.connect(_adventure.on_flotsam_collected)
 	_weather.thunder_clapped.connect(func(power): _camera.add_shake(power * 0.45))
+	get_tree().auto_accept_quit = true
+	get_tree().quit_on_go_back = false  # Android Back button opens/closes menus instead of force-quitting!
+	gfx_opts = Quality.load_options()
+	apply_gfx_options()
+	get_viewport().size_changed.connect(_on_viewport_resized)
 	set_quality(Quality.load_level())
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_press(KEY_ESCAPE)
+	elif what == NOTIFICATION_APPLICATION_PAUSED:
+		_bg_paused = true
+		if _adventure:
+			_adventure.save()
+		var idx := AudioServer.get_bus_index("Master")
+		if idx >= 0:
+			AudioServer.set_bus_mute(idx, true)
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		_bg_paused = false
+		if _ambience:
+			_ambience.apply_audio(_ambience.audio_cfg)
+
+func _on_viewport_resized() -> void:
+	_target_scale = Quality.effective_3d_scale(quality, get_viewport().get_visible_rect().size)
+	_cur_scale = clampf(_cur_scale, maxf(0.42, _target_scale * 0.68), _target_scale)
+	get_viewport().scaling_3d_scale = _cur_scale
+
+func apply_gfx_options() -> void:
+	Engine.max_fps = int(gfx_opts.get("fps_cap", 0))
+	if not bool(gfx_opts.get("auto_scale", true)):
+		_cur_scale = _target_scale
+		if is_inside_tree():
+			get_viewport().scaling_3d_scale = _cur_scale
 
 func _exit_tree() -> void:
 	PirateMap.cleanup()
@@ -75,8 +115,12 @@ func _exit_tree() -> void:
 
 var _tune_in := 0.0
 
-# Once a second, spend less on detail that the dark, rain or fog would hide anyway
+# Once a second, spend less on detail that the dark, rain or fog would hide anyway,
+# and smoothly govern 3D render scale on mobile devices to hold smooth frame rates.
 func _tune_detail(delta: float) -> void:
+	if delta > 0.0 and not _bg_paused:
+		_gov_frames += 1
+		_gov_elapsed += delta
 	_tune_in -= delta
 	if _tune_in > 0.0:
 		return
@@ -87,26 +131,66 @@ func _tune_detail(delta: float) -> void:
 	# Thick cloud and fog leave no sharp shadows to draw
 	_sun.shadow_enabled = preset.shadow > 0.0 and _weather.storm < 0.7 and _weather.fog < 0.6 and night < 0.7
 	_sun.directional_shadow_max_distance = maxf(preset.shadow * (1.0 - 0.5 * hidden), 1.0)
-	get_viewport().mesh_lod_threshold = 2.0 + 4.0 * hidden
-	_islands.set_detail(1.0 - 0.45 * hidden, 320.0 if _weather.fog > 0.7 else 0.0)
-	_wildlife.set_density(preset.particles * (1.0 - 0.6 * hidden))
+	get_viewport().mesh_lod_threshold = (3.0 if quality <= 1 else 2.0) + 4.0 * hidden
+	var base_limit := 300.0 if _weather.fog > 0.7 else (420.0 if quality == 0 else 0.0)
+	_islands.set_detail(1.0 - 0.45 * hidden, base_limit)
+	_wildlife.set_density(preset.particles * (1.0 - 0.6 * hidden), int(preset.gulls))
+
+	# Dynamic 3D resolution governor (active gameplay only, skipped in headless tests)
+	if _gov_elapsed >= 0.75 and DisplayServer.get_name() != "headless":
+		var fps := float(_gov_frames) / _gov_elapsed
+		_gov_frames = 0
+		_gov_elapsed = 0.0
+		if bool(gfx_opts.get("auto_scale", true)):
+			var cap := int(gfx_opts.get("fps_cap", 0))
+			var goal := float(cap) if (cap > 0 and cap <= 90) else 58.0
+			var min_s := maxf(0.42, _target_scale * 0.66)
+			if fps < goal * 0.84 and _cur_scale > min_s + 0.01:
+				_cur_scale = maxf(_cur_scale - 0.06, min_s)
+				get_viewport().scaling_3d_scale = _cur_scale
+			elif fps >= goal * 0.96 and _cur_scale < _target_scale - 0.01:
+				_cur_scale = minf(_cur_scale + 0.03, _target_scale)
+				get_viewport().scaling_3d_scale = _cur_scale
+			# Emergency auto-stepdown on ultra-budget devices if unpicked preset still struggles < 22 FPS
+			if fps < 22.0 and quality > 0 and not Quality.has_user_level():
+				_low_fps_streak += 1
+				if _low_fps_streak >= 4:
+					_low_fps_streak = 0
+					set_quality(quality - 1)
+					Quality.save_level(quality, false)
+					_ui.say("Auto-tuned graphics to %s for smoother play" % Quality.NAMES[quality])
+			else:
+				_low_fps_streak = 0
 
 func set_quality(level: int) -> void:
-	quality = level
-	var preset: Dictionary = Quality.PRESETS[level]
-	CELL = preset.cell
-	_water.mesh = _water_mesh()
+	quality = clampi(level, 0, Quality.PRESETS.size() - 1)
+	var preset: Dictionary = Quality.PRESETS[quality]
+	var prev_cell := CELL
+	var prev_far := _water_far
+	CELL = float(preset.cell)
+	_water_far = float(preset.get("water_far", 1500.0))
+	if _water.mesh == null or not is_equal_approx(prev_cell, CELL) or not is_equal_approx(prev_far, _water_far):
+		_water.mesh = _water_mesh()
+	var stier := int(preset.get("shader_tier", 1))
+	_water_mat.set_shader_parameter("water_quality", stier)
+	_sky_mat.set_shader_parameter("sky_quality", stier)
 	get_viewport().msaa_3d = preset.msaa
-	get_viewport().scaling_3d_scale = preset.scale
+	_target_scale = Quality.effective_3d_scale(quality, get_viewport().get_visible_rect().size)
+	_cur_scale = _target_scale
+	get_viewport().scaling_3d_scale = _cur_scale
 	_sun.shadow_enabled = preset.shadow > 0.0
 	_sun.directional_shadow_max_distance = maxf(preset.shadow, 1.0)
+	_islands.apply_quality(preset)
+	_ship.model.set_detail_distance(float(preset.get("ship_detail", 40.0)))
 	_weather.set_density(preset.particles)
-	_wake.set_density(preset.particles)
-	_wildlife.set_density(preset.particles)
+	_wake.set_density(preset.particles, int(preset.get("wake_across", 6)), float(preset.get("wake_life", 4.8)))
+	_wildlife.set_density(preset.particles, int(preset.get("gulls", 8)))
+	if _fog_banks:
+		_fog_banks.set_bank_count(int(preset.get("fog_banks", 12)))
 	_trim_shadows(_ship)
 	# Two shadow slices instead of four, and simpler shapes for distant models
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	get_viewport().mesh_lod_threshold = 2.0
+	get_viewport().mesh_lod_threshold = 3.0 if quality <= 1 else 2.0
 
 # Ropes, lamps and other small parts are too thin to leave a shadow anyone would notice
 func _trim_shadows(node: Node) -> void:
@@ -115,8 +199,8 @@ func _trim_shadows(node: Node) -> void:
 			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _process(delta: float) -> void:
-	# The world holds still while a menu or the chart is open
-	var paused: bool = _ui.is_open()
+	# The world holds still while a menu or the chart is open (or app is backgrounded on Android)
+	var paused: bool = _ui.is_open() or _bg_paused
 	if paused:
 		delta = 0.0
 	_time += delta
@@ -125,7 +209,8 @@ func _process(delta: float) -> void:
 	_weather.update(delta, _ship.position)
 	_update_look(_weather.storm, _weather.flash)
 	var player_local := Vector3.INF if _adventure.ashore else _player.position
-	_ship.sail_step(delta, _time, player_local)
+	var roaming := (_station != "helm" or _camera.first_person) and not _adventure.ashore
+	_ship.sail_step(delta, _time, player_local, roaming)
 	_wake.update(delta, _ship, _time, _weather.storm)
 	_water_mat.set_shader_parameter("ship", _wake.ship_data)
 	_water_mat.set_shader_parameter("ship_hull", _ship.model.hull_cutout_uniform(_ship.body.scale.x))
@@ -449,10 +534,11 @@ func _update_look(storm: float, flash: float) -> void:
 func _noise(frequency: float, as_normal: bool) -> NoiseTexture2D:
 	var noise := FastNoiseLite.new()
 	noise.frequency = frequency
-	noise.fractal_octaves = 4
+	noise.fractal_octaves = 3 if _mobile else 4
 	var tex := NoiseTexture2D.new()
-	tex.width = 512
-	tex.height = 512
+	var sz := 256 if _mobile else 512
+	tex.width = sz
+	tex.height = sz
 	tex.seamless = true
 	tex.as_normal_map = as_normal
 	tex.bump_strength = 6.0
@@ -464,9 +550,9 @@ func _water_mesh() -> ArrayMesh:
 	var coords: Array[float] = [0.0]
 	var x := 0.0
 	var step := CELL
-	while x < 1500.0:
-		if x > 120.0:
-			step *= 1.09
+	while x < _water_far:
+		if x > 105.0:
+			step *= 1.11
 		x += step
 		coords.append(x)
 		coords.push_front(-x)

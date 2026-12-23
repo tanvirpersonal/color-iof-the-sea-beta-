@@ -105,6 +105,10 @@ func start(island: Dictionary, save: Dictionary, landing: Vector3, ground: Calla
 		light.light_color = Color(1.0, 0.55, 0.25)
 		light.light_energy = 1.6
 		light.omni_range = 14.0
+		light.distance_fade_enabled = true
+		light.distance_fade_begin = 32.0
+		light.distance_fade_length = 12.0
+		light.visible = Nature.night() > 0.1 or Nature.dusk() > 0.15
 		_flag.add_child(light)
 
 func stop() -> void:

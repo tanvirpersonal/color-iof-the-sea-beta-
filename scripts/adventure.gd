@@ -65,6 +65,7 @@ func apply_ship() -> void:
 			else:
 				main._player.position.y = h
 	game.data.hp = minf(game.data.hp, game.max_hull())
+	main._trim_shadows(ship)
 
 func set_ship_model(model_id: String) -> void:
 	if not ShipModel.MODELS.has(model_id):
@@ -741,13 +742,34 @@ func open_pause() -> void:
 
 func open_graphics() -> void:
 	var options := []
+	var rec := Quality.detect_level()
 	for level in Quality.NAMES.size():
-		options.append([Quality.NAMES[level] + ("  (Current)" if level == main.quality else ""), func():
+		var tag := "  (Current)" if level == main.quality else ("  (Recommended)" if level == rec else "")
+		options.append(["Preset: " + Quality.NAMES[level] + tag, func():
 			main.set_quality(level)
-			Quality.save_level(level)
+			Quality.save_level(level, true)
 			open_graphics(), level != main.quality])
+	var auto_on := bool(main.gfx_opts.get("auto_scale", true))
+	options.append(["Dynamic 3D Resolution: " + ("On (Smooth FPS)" if auto_on else "Off (Fixed)"), func():
+		main.gfx_opts["auto_scale"] = not auto_on
+		main.apply_gfx_options()
+		Quality.save_options(main.gfx_opts)
+		open_graphics(), true])
+	var cap := int(main.gfx_opts.get("fps_cap", 0))
+	var cap_label := "30 FPS (Battery Saver)" if cap == 30 else ("60 FPS" if cap == 60 else "Uncapped")
+	options.append(["Frame Rate Limit: " + cap_label, func():
+		var next_cap := 60 if cap == 30 else (0 if cap == 60 else 30)
+		main.gfx_opts["fps_cap"] = next_cap
+		main.apply_gfx_options()
+		Quality.save_options(main.gfx_opts)
+		open_graphics(), true])
+	options.append(["FPS & Draw Stats Overlay: " + ("On" if main._hud._stats else "Off"), func():
+		main._hud._stats = not main._hud._stats
+		open_graphics(), true])
 	options.append(["Back", open_pause, true])
-	main._ui.menu("Graphics Preset", options, "Current: " + Quality.NAMES[main.quality])
+	var sc_pct := roundi(main.get_viewport().scaling_3d_scale * 100.0)
+	main._ui.menu("Graphics & Android Performance", options,
+		"%s  ·  %d%% 3D Scale  ·  GPU: %s" % [Quality.NAMES[main.quality], sc_pct, RenderingServer.get_video_adapter_name().left(28)])
 
 func open_audio() -> void:
 	var cfg: Dictionary = main._ambience.audio_cfg

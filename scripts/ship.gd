@@ -26,7 +26,7 @@ func swap_model(model_id: String, ship_class: String, theme_id: String) -> void:
 		model.build(body, model_id)
 	model.apply_style(ship_class, theme_id)
 
-func sail_step(delta: float, time: float, player_local := Vector3.INF) -> void:
+func sail_step(delta: float, time: float, player_local := Vector3.INF, roaming := false) -> void:
 	sail = clampf(sail + helm.y * delta * 0.5, 0.0, 1.0)
 	_rudder = move_toward(_rudder, helm.x, delta * 2.0)
 	speed = move_toward(speed, 0.0 if anchored else sail * max_speed * wind_push() * (0.35 if damaged else 1.0), delta * (10.0 if anchored else 5.0))
@@ -39,7 +39,7 @@ func sail_step(delta: float, time: float, player_local := Vector3.INF) -> void:
 	_anchor_drop = move_toward(_anchor_drop, 1.0 if anchored else 0.0, delta * 1.4)
 	var blow := Nature.wind()
 	var off := angle_difference(heading, atan2(-blow.x, -blow.z))
-	model.animate_sailing(delta, time, sail, _rudder, off, _anchor_drop, player_local)
+	model.animate_sailing(delta, time, sail, _rudder, off, _anchor_drop, player_local, roaming)
 	_float_on_waves(delta, time)
 
 # Best with the wind behind, slowest against it, but never stuck

@@ -2,7 +2,7 @@ extends Node
 # Ocean ambience, periodic sea shanty refrains, gulls, and procedural nautical SFX
 # (ship brass bell, discovery fanfare, whale song, footsteps, spyglass brass click).
 
-const RATE := 22050
+const RATE := 16000
 
 var audio_cfg := {"master": 1.0, "music": 0.75, "muted": false}
 

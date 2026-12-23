@@ -9,7 +9,9 @@ models/*_dry_frond_*.png
 models/*_dry_frond_*.png.import
 models/*.glb.import
 
-# Blender backups
+# Blender backups & local APK builds
 *.blend1
 *.blend2
 tools/*.import
+*.apk
+*.idsig

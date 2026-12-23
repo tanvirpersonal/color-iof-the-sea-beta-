@@ -38,6 +38,10 @@ func _ready() -> void:
 	_lantern_light.light_color = Color(1.0, 0.72, 0.34)
 	_lantern_light.omni_range = 18.0
 	_lantern_light.light_energy = 0.0
+	_lantern_light.visible = false
+	_lantern_light.distance_fade_enabled = true
+	_lantern_light.distance_fade_begin = 28.0
+	_lantern_light.distance_fade_length = 12.0
 	_lantern_light.position = Vector3(-0.35, 1.25, -0.35)
 	# Keep light directly under player so hiding _rig in 1st-person Captain View still casts warm lantern light!
 	add_child(_lantern_light)
@@ -69,6 +73,7 @@ func update_visuals(delta: float, at_helm: bool, ashore: bool) -> void:
 		var flicker := 1.0 + sin(_idle * 9.3) * 0.06 + sin(_idle * 17.1) * 0.04
 		var target_energy := (2.2 if ashore else 1.1) * flicker if lit else 0.0
 		_lantern_light.light_energy = move_toward(_lantern_light.light_energy, target_energy, delta * 8.0)
+		_lantern_light.visible = _lantern_light.light_energy > 0.02
 
 	if at_helm and _arm_l and _arm_r:
 		# Hands resting confidently on the ship's helm wheel

@@ -2,8 +2,9 @@ extends Node3D
 # Wake behind the stern, hull foam collar, and bow spray — adapts automatically to whichever ship model is active!
 
 var _sprays: Array[GPUParticles3D] = []
-const LIFE := 6.0  # seconds a stretch of foam lasts
-const ACROSS := 10
+var _life := 5.0  # seconds a stretch of foam lasts
+var _across := 6
+var _collar_segs := 20 if OS.has_feature("mobile") else 28
 var ship_data := Vector4.ZERO  # for shaders/shipwave.gdshaderinc
 var _path: Array[Dictionary] = []
 var _strip := ImmediateMesh.new()
@@ -19,11 +20,11 @@ func rebuild_collar(model: ShipModel) -> void:
 	var z_bow := -13.8 if model.model_id == "galleon_16c" else -8.0
 	var z_stern := 12.6 if model.model_id == "galleon_16c" else 6.8
 	for side in [-1.0, 1.0]:
-		for i in 32:
+		for i in _collar_segs:
 			var quad: Array[Vector3] = []
 			var uv: Array[Vector2] = []
 			for j in [i, i + 1]:
-				var t: float = float(j) / 32.0
+				var t: float = float(j) / float(_collar_segs)
 				var z := lerpf(z_bow, z_stern, t)
 				var half: float = (model.galleon_half_beam(z, 0.2) * 0.96) if model.model_id == "galleon_16c" else (model._shape(z).x * 0.88)
 				for out in [0.0, 1.0]:
@@ -60,10 +61,14 @@ func _update_trail(delta: float, ship: Node3D, time: float, light: float, forwar
 		"power": clampf((ship.speed - 0.5) / 7.0, 0.0, 1.0)}
 	for point in _path:
 		point.age += delta
-	while not _path.is_empty() and _path[-1].age > LIFE:
+	while not _path.is_empty() and _path[-1].age > _life:
 		_path.pop_back()
-	if _path.is_empty() or head.pos.distance_to(_path[0].pos) > 1.2:
+	var step_dist := lerpf(2.2, 1.2, clampf(float(_across - 4) / 6.0, 0.0, 1.0))
+	if ship.speed > 0.45 and (_path.is_empty() or head.pos.distance_to(_path[0].pos) > step_dist):
 		_path.push_front(head.duplicate())
+	if _path.is_empty() and ship.speed <= 0.45:
+		_strip.clear_surfaces()
+		return
 	_strip.clear_surfaces()
 	_strip_mat.set_shader_parameter("waves", Waves.params())
 	_strip_mat.set_shader_parameter("wave_time", time)
@@ -73,11 +78,11 @@ func _update_trail(delta: float, ship: Node3D, time: float, light: float, forwar
 		return
 	_strip.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in points.size() - 1:
-		for j in ACROSS:
+		for j in _across:
 			for corner in [[0, 0], [1, 0], [0, 1], [1, 0], [1, 1], [0, 1]]:
 				var point: Dictionary = points[i + corner[1]]
-				var x: float = (j + corner[0]) * 2.0 / ACROSS - 1.0
-				var age: float = point.age / LIFE
+				var x: float = (j + corner[0]) * 2.0 / _across - 1.0
+				var age: float = point.age / _life
 				var half: float = (0.65 + 4.3 * smoothstep(0.0, 0.12, age) + 7.2 * age) * width_scale
 				_strip.surface_set_uv(Vector2(x, age))
 				_strip.surface_set_uv2(Vector2(point.power, 0))
@@ -156,6 +161,8 @@ func update(delta: float, ship: Node3D, time: float, storm: float) -> void:
 		process.initial_velocity_min = 1.0 + ship.speed * 0.2
 		process.initial_velocity_max = 2.0 + ship.speed * 0.45
 
-func set_density(share: float) -> void:
+func set_density(share: float, across := 6, life := 4.8) -> void:
+	_across = clampi(across, 3, 10)
+	_life = clampf(life, 2.5, 6.5)
 	for spray in _sprays:
-		spray.amount = roundi(300 * share)
+		spray.amount = maxi(8, roundi(300 * share))

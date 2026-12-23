@@ -25,6 +25,7 @@ var _whale_spouted := false
 var _dolphin_timer := 6.0
 var _dolphin_active := 0.0
 var _dolphin_side := 1.0
+var _max_gulls := 8 if OS.has_feature("mobile") else 12
 
 func _ready() -> void:
 	_setup_gulls()
@@ -136,8 +137,10 @@ func _setup_mantas() -> void:
 			"speed": randf_range(0.10, 0.17) * (1.0 if i % 2 == 0 else -1.0),
 		})
 
-func set_density(share: float) -> void:
-	_whale_spout.amount = maxi(16, roundi(65 * share))
+func set_density(share: float, max_gulls := -1) -> void:
+	_whale_spout.amount = maxi(12, roundi(65 * share))
+	if max_gulls > 0:
+		_max_gulls = clampi(max_gulls, 2, 12)
 
 func update(delta: float, time: float, ship: Node3D, nearby_islands: Array, storm: float) -> void:
 	if delta <= 0.0:
@@ -157,12 +160,14 @@ func update(delta: float, time: float, ship: Node3D, nearby_islands: Array, stor
 			best_d = d
 			nearest = data
 
-	# 1. Seabirds circling ship & nearest island (hide in heavy storm)
+	# 1. Seabirds circling ship & nearest island (hide in heavy storm, cap count by mobile quality)
 	var gull_vis := storm < 0.72
-	for g in _gulls:
+	for gi in _gulls.size():
+		var g: Dictionary = _gulls[gi]
 		var node: Node3D = g.node
-		node.visible = gull_vis
-		if not gull_vis:
+		var active := gull_vis and gi < _max_gulls
+		node.visible = active
+		if not active:
 			continue
 		g.angle += g.speed * delta
 		var center: Vector3 = ship_pos if (g.ship_follower or nearest.is_empty()) else nearest.pos
@@ -245,10 +250,11 @@ func update(delta: float, time: float, ship: Node3D, nearby_islands: Array, stor
 				_whale_spouted = false
 
 	# 4. Graceful Reef Manta Rays gliding in turquoise shallows
-	var bio_boost := lerpf(0.25, 1.35, Nature.night())
-	for mat in _manta_mats:
-		mat.set_shader_parameter("glow_strength", bio_boost)
 	var show_mantas: bool = (not nearest.is_empty()) and best_d < float(nearest.radius) + 140.0
+	if show_mantas:
+		var bio_boost := lerpf(0.25, 1.35, Nature.night())
+		for mat in _manta_mats:
+			mat.set_shader_parameter("glow_strength", bio_boost)
 	for m in _mantas:
 		var node: Node3D = m.node
 		node.visible = show_mantas

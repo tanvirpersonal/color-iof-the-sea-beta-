@@ -253,16 +253,25 @@ func _draw_spyglass() -> void:
 			draw_line(Vector2(box.position.x + 14, box.end.y - 5), Vector2(box.position.x + 14 + (box.size.x - 28) * prog, box.end.y - 5), GOLD, 3.0)
 
 func _draw() -> void:
+	if main == null:
+		return
+	var menu_up: bool = main._ui.is_open()
+	var touch: bool = main._ui.touch
 	if _stats:
-		var line := "%d FPS  ·  %d draws  ·  %dk triangles" % [Engine.get_frames_per_second(),
+		var sc_pct := roundi(get_viewport().scaling_3d_scale * 100.0)
+		var q_name: String = str(Quality.NAMES[main.quality])
+		var line := "%d FPS  ·  %s (%d%% 3D)  ·  %d draws  ·  %dk tris" % [Engine.get_frames_per_second(),
+			q_name, sc_pct,
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000]
-		_text(Vector2(size.x / 2.0, 110), line, 14, Color(0.6, 1.0, 0.6), true)
-	if main == null or main._ui.is_open():
+		var sy := 22.0 if menu_up else (142.0 if touch else 112.0)
+		var sw := ThemeDB.fallback_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 22.0
+		_chip(Rect2(size.x / 2.0 - sw / 2.0, sy - 16.0, sw, 24.0), Color(0.03, 0.06, 0.08, 0.72), Color(0.4, 0.85, 0.5, 0.45))
+		_text(Vector2(size.x / 2.0, sy + 1.0), line, 13, Color(0.65, 1.0, 0.68), true)
+	if menu_up:
 		return
 	var ship = main._ship
 	var game: Game = main._adventure.game
-	var touch: bool = main._ui.touch
 	var spy_b: float = main._camera.spy_blend()
 
 	if spy_b > 0.05:
@@ -324,6 +333,7 @@ func _draw() -> void:
 		_tag(Vector2(size.x - 110, 315 if touch else 138), ship, target, kind_label, is_custom)
 
 	# Ashore exploration tracker OR Captain View / Ship Interior Deck indicator!
+	var badge_y := 102.0 if touch else 66.0
 	if main._adventure.ashore and not main._adventure.island.is_empty():
 		var isl_name: String = main._adventure.island.name
 		var exp_status: String = main._adventure.explore_status()
@@ -331,15 +341,15 @@ func _draw() -> void:
 		if main._camera.first_person:
 			header = "Captain View  ·  " + header
 		var w := ThemeDB.fallback_font.get_string_size(header, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 36.0
-		_chip(Rect2(size.x / 2.0 - w / 2.0, 68, w, 34), Color(0.10, 0.08, 0.05, 0.82), Color(GOLD, 0.7))
-		_text(Vector2(size.x / 2.0, 91), header, 16, Color(0.98, 0.90, 0.68), true)
+		_chip(Rect2(size.x / 2.0 - w / 2.0, badge_y, w, 34), Color(0.10, 0.08, 0.05, 0.82), Color(GOLD, 0.7))
+		_text(Vector2(size.x / 2.0, badge_y + 23.0), header, 16, Color(0.98, 0.90, 0.68), true)
 	elif main._camera.first_person or main._station != "helm":
 		var zone: String = ship.model.deck_zone_name(main._player.position)
 		var prefix := "Captain View  ·  " if main._camera.first_person else "Aboard  ·  "
 		var header := prefix + zone
 		var w := ThemeDB.fallback_font.get_string_size(header, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 34.0
-		_chip(Rect2(size.x / 2.0 - w / 2.0, 66, w, 32), Color(0.08, 0.07, 0.05, 0.78), Color(GOLD, 0.65))
-		_text(Vector2(size.x / 2.0, 87), header, 15, Color(0.98, 0.91, 0.70), true)
+		_chip(Rect2(size.x / 2.0 - w / 2.0, badge_y, w, 32), Color(0.08, 0.07, 0.05, 0.78), Color(GOLD, 0.65))
+		_text(Vector2(size.x / 2.0, badge_y + 21.0), header, 15, Color(0.98, 0.91, 0.70), true)
 
 	# Subtle center dot in 1st-person Captain View so looking at interactables feels crisp
 	if main._camera.first_person and spy_b < 0.1:

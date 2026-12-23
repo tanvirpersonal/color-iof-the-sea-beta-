@@ -11,9 +11,10 @@ const STATIONS := [
 const MASTS := [[-3.6, 15.5, 7.4], [1.8, 18.0, 8.4], [6.3, 12.5, 4.6]]
 const TIERS := [[0.55, 1.0, 0.22], [0.77, 0.76, 0.17], [0.96, 0.54, 0.14]]
 
-const CLASSIC_SCENE := preload("res://models/pirate_ship.glb")
-const GALLEON_16C_SCENE := preload("res://models/pirate_ship_16c.glb")
+const CLASSIC_PATH := "res://models/pirate_ship.glb"
+const GALLEON_16C_PATH := "res://models/pirate_ship_16c.glb"
 const ANCHOR_SCENE := preload("res://models/anchor_prop.glb")
+static var _scene_cache := {}  # lazy-loaded PackedScenes so unused ship doesn't pin mobile RAM
 const WOOD := preload("res://shaders/wood.gdshader")
 const SAIL := preload("res://shaders/sail.gdshader")
 const FLAG := preload("res://shaders/flag.gdshader")
@@ -106,10 +107,17 @@ var wheel: Node3D
 var anchor_rig: Node3D
 var anchor_chain: MeshInstance3D
 
-# 16C Galleon live interactive nodes
+# 16C Galleon live interactive nodes & mobile culling groups
 var _g16_sails: Array[MeshInstance3D] = []
+var _g16_sail_furl_idx: Array[int] = []
+var _g16_sail_gust_idx: Array[int] = []
 var _g16_flags: Array[MeshInstance3D] = []
+var _g16_flag_wave_idx: Array[int] = []
 var _g16_sail_mats: Array[StandardMaterial3D] = []
+var _g16_interior_props: Array[MeshInstance3D] = []
+var _g16_hold_props: Array[MeshInstance3D] = []
+var _g16_detail_props: Array[MeshInstance3D] = []
+var _detail_dist := 40.0
 var _g16_rudder: Node3D
 var _g16_capstan: Node3D
 var _g16_anchors: Array[Node3D] = []
@@ -197,8 +205,14 @@ func _clear_holder() -> void:
 	anchor_rig = null
 	anchor_chain = null
 	_g16_sails.clear()
+	_g16_sail_furl_idx.clear()
+	_g16_sail_gust_idx.clear()
 	_g16_flags.clear()
+	_g16_flag_wave_idx.clear()
 	_g16_sail_mats.clear()
+	_g16_interior_props.clear()
+	_g16_hold_props.clear()
+	_g16_detail_props.clear()
 	_g16_rudder = null
 	_g16_capstan = null
 	_g16_anchors.clear()
@@ -227,12 +241,57 @@ func _sanitize_g16_materials(root_node: Node) -> void:
 					cache[mat] = dup
 				mi.set_surface_override_material(s, cache[mat])
 
+static func _load_ship_scene(path: String) -> PackedScene:
+	if not _scene_cache.has(path):
+		if OS.has_feature("mobile") and _scene_cache.size() >= 1:
+			_scene_cache.clear()
+		_scene_cache[path] = load(path) as PackedScene
+	return _scene_cache[path]
+
+const G16_HOLD_MESH_NAMES := ["SM_Deck_Hold", "SM_Hold_FabricCargoSacks"]
+const G16_INTERIOR_PROP_NAMES := [
+	"SM_GunDeck_FabricHammocks", "SM_GunDeck_HammockRopes", "SM_Hull_Interior_Beams_Ribs",
+	"SM_Interior_Barrels_Crates_Tables", "SM_Interior_BarrelHoops",
+	"SM_Cannons_Shot_Hardware", "SM_Cannons_BreechingRopes",
+	"SM_Cabin_RumBottles", "SM_Cabin_Logbooks", "SM_Cabin_Bedding_Scrolls",
+	"SM_Cabin_PersianRug", "SM_Cabin_NauticalMap", "SM_Cabin_VelvetUpholstery",
+	"SM_Cabin_VelvetCurtains", "SM_Cabin_Furniture", "SM_Cabin_BrassChandelier_Props",
+	"SM_Cabin_TreasureChest_Base",
+]
+const G16_DETAIL_PROP_PREFIXES := [
+	"SM_Deck_Fittings_", "SM_Deck_AnchorCables", "SM_Masts_IronBands",
+	"INT_GunportLid_", "SM_Sculpt_Ornate_Scrolls", "SM_Interior_Lanterns_",
+	"SM_Cabin_Lantern", "SM_Deck_SternLantern_",
+]
+
+func set_detail_distance(dist: float) -> void:
+	_detail_dist = dist
+	var end_d := dist * 1.9
+	for mi in _g16_detail_props:
+		if is_instance_valid(mi):
+			mi.visibility_range_end = end_d
+			mi.visibility_range_end_margin = 6.0
+
 func _build_galleon_16c() -> void:
-	var scene := GALLEON_16C_SCENE.instantiate() as Node3D
+	var scene := _load_ship_scene(GALLEON_16C_PATH).instantiate() as Node3D
 	# Rotate 180° around Y so Blender -Y Bow faces Godot -Z Forward!
 	scene.rotation.y = PI
 	holder.add_child(scene)
 	_sanitize_g16_materials(scene)
+
+	# Classify interior & fine-detail meshes so 3rd-person sailing skips 38k unseen interior triangles!
+	for node in scene.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		var nm: String = mi.name
+		if nm in G16_HOLD_MESH_NAMES:
+			_g16_hold_props.append(mi)
+		elif nm in G16_INTERIOR_PROP_NAMES:
+			_g16_interior_props.append(mi)
+		for pref in G16_DETAIL_PROP_PREFIXES:
+			if nm.begins_with(pref):
+				_g16_detail_props.append(mi)
+				break
+	set_detail_distance(_detail_dist)
 
 	# Stop any embedded demo AnimationPlayer so live gameplay drives all parts
 	for ap in scene.find_children("*", "AnimationPlayer", true, false):
@@ -258,6 +317,8 @@ func _build_galleon_16c() -> void:
 	for node in scene.find_children("INT_Sail_*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		_g16_sails.append(mi)
+		_g16_sail_furl_idx.append(mi.find_blend_shape_by_name("Furled"))
+		_g16_sail_gust_idx.append(mi.find_blend_shape_by_name("Wind_Gust"))
 		if mi.mesh:
 			for s in mi.mesh.get_surface_count():
 				var base_mat := mi.get_active_material(s)
@@ -271,6 +332,7 @@ func _build_galleon_16c() -> void:
 	for node in scene.find_children("INT_Flag_*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		_g16_flags.append(mi)
+		_g16_flag_wave_idx.append(mi.find_blend_shape_by_name("Wind_Wave"))
 		if mi.mesh:
 			for s in mi.mesh.get_surface_count():
 				var base_mat := mi.get_active_material(s)
@@ -297,27 +359,30 @@ func _build_galleon_16c() -> void:
 			anc.get_parent().add_child(chain)
 			_g16_chains.append(chain)
 
-	# Attach warm glowing lights directly at ALL exterior & interior lantern sockets!
-	# [socket_name, range, weight, always_lit_interior]
+	# Attach warm glowing lights at exterior & interior lantern sockets, tagged by zone so
+	# GL Compatibility only activates lights visible to the player's current deck/view (cuts ~600 multi-light draws)!
+	# [socket_name, range, weight, always_lit_interior, zone]
 	var light_specs := [
-		["SOCKET_Light_Stern_Center", 20.0, 1.0, false],
-		["SOCKET_Light_Stern_Port", 15.0, 0.75, false],
-		["SOCKET_Light_Stern_Stbd", 15.0, 0.75, false],
-		["SOCKET_Light_Cabin_Chandelier", 14.0, 1.15, true],
-		["SOCKET_Light_Cabin_Table", 9.0, 0.75, true],
-		["SOCKET_Light_GunDeck_Fore", 14.0, 1.10, true],
-		["SOCKET_Light_GunDeck_Mid", 14.0, 1.15, true],
-		["SOCKET_Light_GunDeck_Aft", 14.0, 1.05, true],
-		["SOCKET_Light_Hold_Fore", 13.0, 1.05, true],
-		["SOCKET_Light_Hold_Aft", 13.0, 1.05, true],
+		["SOCKET_Light_Stern_Center", 22.0, 1.25, false, "ext"],
+		["SOCKET_Light_Cabin_Chandelier", 13.5, 1.15, true, "cabin"],
+		["SOCKET_Light_Cabin_Table", 8.5, 0.75, true, "cabin"],
+		["SOCKET_Light_GunDeck_Fore", 13.5, 1.10, true, "gundeck"],
+		["SOCKET_Light_GunDeck_Mid", 14.0, 1.15, true, "gundeck_mid"],
+		["SOCKET_Light_GunDeck_Aft", 13.5, 1.05, true, "gundeck"],
+		["SOCKET_Light_Hold_Fore", 12.5, 1.05, true, "hold"],
+		["SOCKET_Light_Hold_Aft", 12.5, 1.05, true, "hold"],
 	]
 	for spec_l in light_specs:
 		var sock := scene.find_child(spec_l[0], true, false) as Node3D
 		var lamp := OmniLight3D.new()
 		lamp.light_color = Color(1.0, 0.70, 0.34)
 		lamp.omni_range = float(spec_l[1])
+		lamp.distance_fade_enabled = true
+		lamp.distance_fade_begin = 34.0
+		lamp.distance_fade_length = 14.0
 		lamp.set_meta("weight", float(spec_l[2]))
 		lamp.set_meta("interior", bool(spec_l[3]))
+		lamp.set_meta("zone", String(spec_l[4]))
 		if sock:
 			sock.add_child(lamp)
 		else:
@@ -329,7 +394,11 @@ func _build_galleon_16c() -> void:
 	bow_lamp.position = Vector3(0.0, 6.2, -10.8)
 	bow_lamp.light_color = Color(1.0, 0.68, 0.30)
 	bow_lamp.omni_range = 16.0
-	bow_lamp.set_meta("weight", 0.7)
+	bow_lamp.distance_fade_enabled = true
+	bow_lamp.distance_fade_begin = 34.0
+	bow_lamp.distance_fade_length = 14.0
+	bow_lamp.set_meta("weight", 0.75)
+	bow_lamp.set_meta("zone", "ext")
 	holder.add_child(bow_lamp)
 	lamps.append(bow_lamp)
 
@@ -346,7 +415,7 @@ func _build_classic() -> void:
 		"paper": _paper, "red": _red, "dark": _dark, "glow": _glow,
 	}
 
-	var scene: Node3D = CLASSIC_SCENE.instantiate()
+	var scene: Node3D = _load_ship_scene(CLASSIC_PATH).instantiate()
 	holder.add_child(scene)
 	_apply_materials(scene, palette)
 
@@ -408,17 +477,47 @@ func apply_style(ship_id: String, theme_id: String) -> void:
 	for i in sails.size():
 		sails[i].visible = not (ship_id == "sloop" and i % 3 == 2)
 
-func animate_sailing(delta: float, time: float, sail_amt: float, rudder: float, wind_off: float, anchor_drop: float, player_local := Vector3.INF) -> void:
+func animate_sailing(delta: float, time: float, sail_amt: float, rudder: float, wind_off: float, anchor_drop: float, player_local := Vector3.INF, roaming := false) -> void:
 	var dark_glow := maxf(Nature.night(), maxf(Nature.dusk() * 0.75, Waves.storm))
 	var flicker := 1.0 + sin(time * 7.4) * 0.05
 	var ext_energy := lerpf(0.30, 2.5, dark_glow) * flicker
 	var int_energy := lerpf(1.05, 2.05, dark_glow) * flicker
+	var ext_lit := dark_glow > 0.08
+	var py := player_local.y if player_local != Vector3.INF else 99.0
+	var pz := player_local.z if player_local != Vector3.INF else 0.0
 	for lamp in lamps:
 		var w := float(lamp.get_meta("weight")) if lamp.has_meta("weight") else 1.0
 		var is_int := bool(lamp.get_meta("interior")) if lamp.has_meta("interior") else false
 		lamp.light_energy = (int_energy if is_int else ext_energy) * w
+		if not is_int:
+			lamp.visible = ext_lit
+		elif not roaming or player_local == Vector3.INF:
+			lamp.visible = false
+		else:
+			var zone := String(lamp.get_meta("zone")) if lamp.has_meta("zone") else ""
+			match zone:
+				"cabin":
+					lamp.visible = py >= 1.8 and py < 4.8 and pz >= 1.2
+				"gundeck_mid":
+					lamp.visible = py >= -0.8 and py < 6.2
+				"gundeck":
+					lamp.visible = py >= -1.0 and py < 2.3
+				"hold":
+					lamp.visible = py < 1.6
+				_:
+					lamp.visible = true
 
 	if model_id == "galleon_16c":
+		# Hide enclosed Hold & deep interior furniture during 3rd-person exterior sailing (saves ~38k tris & ~22 draws!)
+		var show_int := roaming and player_local != Vector3.INF
+		var show_hold := show_int and py < 1.9
+		for mi in _g16_interior_props:
+			if mi.visible != show_int:
+				mi.visible = show_int
+		for mi in _g16_hold_props:
+			if mi.visible != show_hold:
+				mi.visible = show_hold
+
 		if wheel:
 			wheel.rotation.z = -rudder * 3.2
 		if _g16_rudder:
@@ -432,20 +531,20 @@ func animate_sailing(delta: float, time: float, sail_amt: float, rudder: float, 
 				yard.rotation.y = lerp_angle(yard.rotation.y, target_brace * 0.35, 1.0 - exp(-1.5 * delta))
 			else:
 				yard.rotation.y = lerp_angle(yard.rotation.y, target_brace, 1.0 - exp(-1.5 * delta))
-		# Drive real Blender shape keys on all 7 sails ("Furled" and "Wind_Gust")!
+		# Drive cached blend-shape indices on all 7 sails ("Furled" and "Wind_Gust")
 		for i in _g16_sails.size():
 			var s_mi: MeshInstance3D = _g16_sails[i]
-			var idx_furl := s_mi.find_blend_shape_by_name("Furled")
-			var idx_gust := s_mi.find_blend_shape_by_name("Wind_Gust")
+			var idx_furl := _g16_sail_furl_idx[i]
+			var idx_gust := _g16_sail_gust_idx[i]
 			if idx_furl >= 0:
 				s_mi.set_blend_shape_value(idx_furl, clampf(1.0 - sail_amt, 0.0, 1.0))
 			if idx_gust >= 0:
 				var gust := sail_amt * Nature.wind_power * (0.55 + 0.45 * sin(time * 2.4 + i * 0.9))
 				s_mi.set_blend_shape_value(idx_gust, clampf(gust, 0.0, 1.0))
-		# Drive real Blender shape keys on all 4 flags ("Wind_Wave")!
+		# Drive cached blend-shape indices on all 4 flags ("Wind_Wave")
 		for i in _g16_flags.size():
 			var f_mi: MeshInstance3D = _g16_flags[i]
-			var idx_wave := f_mi.find_blend_shape_by_name("Wind_Wave")
+			var idx_wave := _g16_flag_wave_idx[i]
 			if idx_wave >= 0:
 				var wv := 0.35 + 0.65 * (0.5 + 0.5 * sin(time * (4.0 + Nature.wind_power * 6.0) + i * 1.3))
 				f_mi.set_blend_shape_value(idx_wave, clampf(wv, 0.0, 1.0))
@@ -687,16 +786,16 @@ func _build_flag() -> void:
 	holder.add_child(node)
 
 func _build_lamps() -> void:
-	for pos in [
-		Vector3(-1.68, 5.25, 6.85),
-		Vector3(0.0, 5.45, 7.05),
-		Vector3(1.68, 5.25, 6.85),
-		Vector3(0.0, 4.6, -5.8),
-	]:
+	# Two consolidated warm exterior OmniLights (stern + bow) with distance fade for fast mobile rendering
+	for pair in [[Vector3(0.0, 5.45, 7.05), 16.0], [Vector3(0.0, 4.6, -5.8), 14.0]]:
 		var lamp := OmniLight3D.new()
-		lamp.position = pos
+		lamp.position = pair[0]
 		lamp.light_color = Color(1.0, 0.64, 0.26)
-		lamp.omni_range = 14.0
+		lamp.omni_range = float(pair[1])
+		lamp.distance_fade_enabled = true
+		lamp.distance_fade_begin = 34.0
+		lamp.distance_fade_length = 14.0
+		lamp.set_meta("zone", "ext")
 		holder.add_child(lamp)
 		lamps.append(lamp)
 

@@ -1,7 +1,7 @@
 extends Node
 # Sounds of the ship herself, generated in code: water along the hull, creaking timber, snapping canvas.
 
-const RATE := 22050
+const RATE := 16000
 
 var _water := AudioStreamPlayer.new()
 var _creak := AudioStreamPlayer.new()
@@ -11,7 +11,7 @@ var _last_sail := -1.0
 var _flap_wait := 0.0
 
 func _ready() -> void:
-	_water.stream = _wav(_rush(3.0), true)
+	_water.stream = _wav(_rush(1.8), true)
 	_water.volume_db = -80.0
 	_creak.stream = _wav(_groan(0.9), false)
 	_canvas.stream = _wav(_flap(0.8), false)

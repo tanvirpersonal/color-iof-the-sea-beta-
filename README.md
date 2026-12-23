@@ -33,8 +33,12 @@ Touch controls: left joystick to walk or steer (up / down trims sails at the whe
 | Mouse drag / wheel | Look / zoom |
 | 1 / 2 / 3 / 4 / 0 | Clear / rain / storm / fog / automatic weather |
 
-## Graphics & audio settings
-Menu (`Esc`) > **Graphics** (Low, Medium, High, Ultra) and **Audio & Music** (Mute, Master volume, Sea Shanty volume). Stored separately in `user://graphics.cfg` so starting a new voyage keeps your preferences.
+## Graphics, Android optimization & audio settings
+Menu (`Esc` / Android Back button) > **Graphics & Android Performance**:
+- **5 Hardware-Matched Presets:** **Very Low** (2–4 GB budget phones, 480p 3D cap), **Low** (mid-range phones, 576p 3D cap), **Medium** (flagship phones & integrated GPUs, 720p 3D cap), **High**, and **Ultra** — automatically detected from the device's GPU & CPU cores on first launch.
+- **Dynamic 3D Resolution Governor:** smoothly scales internal 3D resolution to hold smooth FPS while keeping 2D UI & text crisp at native screen resolution.
+- **Frame Rate Limit:** **30 FPS (Battery Saver)**, **60 FPS**, or **Uncapped**, plus an on-screen **FPS & Draw Stats Overlay** (`F3` or 3-finger tap).
+- **Audio & Music:** Mute, Master volume, and Sea Shanty volume. Stored separately in `user://graphics.cfg` so starting a new voyage keeps your preferences.
 
 ## Things to do
 - **Captain View — 1st-Person (`C` or `1ST` touch button / Pause Menu):** step directly into the captain's eyes! Steer behind the carved oak helm wheel, press `E` to leave the wheel, and roam freely across every level of the 16th-Century Galleon: Main Weather Deck, Forecastle (with interactive brass ship's bell & capstan), Quarterdeck, Poop Deck, **Captain's Great Cabin** (auto-opening double doors, interactive Nautical Map Table & Captain's Treasure Chest), **Lower Gun Deck** (via the central companionway staircase, lined with broadside cannons and warmly lit lanterns), and the watertight **Cargo Hold** (via the hold ladder, stacked with oak rum barrels and cargo crates), plus 1st-person island exploration ashore.

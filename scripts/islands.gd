@@ -3,7 +3,11 @@ extends Node3D
 # coastal boulders, and bobbing eerie ghost ships.
 
 const CELL := 280.0
-const RANGE := 3
+var RANGE := 2 if OS.has_feature("mobile") else 3
+var RES := 24 if OS.has_feature("mobile") else 36  # terrain grid per island
+var _veg_share := 0.5 if OS.has_feature("mobile") else 1.0
+var _shader_tier := 1
+
 const PALM := preload("res://models/palm.glb")
 const CHEST := preload("res://models/chest.glb")
 const BARREL := preload("res://models/barrel.glb")
@@ -14,9 +18,9 @@ const SHIPWRECK_SHORE := preload("res://models/shipwreck_shore.glb")
 const BEACON_SHADER := preload("res://shaders/beacon.gdshader")
 const FOLIAGE_SHADER := preload("res://shaders/foliage.gdshader")
 
-var RES := 28 if OS.has_feature("mobile") else 40  # terrain grid per island
-
 var _cells := {}  # Vector2i -> Node3D or null
+var _batches: Array[MultiMeshInstance3D] = []
+var _island_lights: Array[OmniLight3D] = []
 var _queue: Array[Vector2i] = []
 var _center := Vector2i(999999, 999999)
 var _noise := FastNoiseLite.new()
@@ -61,8 +65,6 @@ func _ready() -> void:
 	b_scene.free()
 	var stone := StandardMaterial3D.new()
 	stone.albedo_texture = load(folder + "cliff_rock_albedo.png")
-	stone.normal_enabled = true
-	stone.normal_texture = load(folder + "cliff_rock_normal.png")
 	stone.uv1_triplanar = true
 	stone.uv1_scale = Vector3(0.4, 0.4, 0.4)
 	stone.roughness = 0.94
@@ -84,6 +86,22 @@ func _ready() -> void:
 					bendy.set_shader_parameter("leaf", old.albedo_texture)
 				_palm_mesh.surface_set_material(k, bendy)
 				_leaves.append(bendy)
+
+func apply_quality(preset: Dictionary) -> void:
+	var new_range := int(preset.get("island_range", 3))
+	RES = int(preset.get("island_res", 30))
+	_veg_share = float(preset.get("veg", 0.7))
+	_shader_tier = int(preset.get("shader_tier", 1))
+	_ground.set_shader_parameter("ground_quality", _shader_tier)
+	if new_range != RANGE:
+		RANGE = new_range
+		_center = Vector2i(999999, 999999)
+
+func _register_light(light: OmniLight3D, fade_begin := 42.0) -> void:
+	light.distance_fade_enabled = true
+	light.distance_fade_begin = fade_begin
+	light.distance_fade_length = 18.0
+	_island_lights.append(light)
 
 func update(pos: Vector3) -> void:
 	var c := Vector2i(floori(pos.x / CELL), floori(pos.z / CELL))
@@ -116,13 +134,26 @@ func update(pos: Vector3) -> void:
 
 # Animates Port Haven's rotating lighthouse beacon, glowing temple idols, and bobbing ghost ships
 func animate(delta: float, time: float, storm: float, looted: Dictionary) -> void:
+	var dark := maxf(Nature.night(), maxf(Nature.dusk() * 0.75, storm))
 	if is_instance_valid(_lighthouse_pivot):
 		_lighthouse_pivot.rotation.y += delta * 0.55
-		var dark := maxf(Nature.night(), maxf(Nature.dusk() * 0.75, storm))
-		if _lighthouse_beam_mat:
+		_lighthouse_pivot.visible = dark > 0.04
+		if _lighthouse_beam_mat and _lighthouse_pivot.visible:
 			_lighthouse_beam_mat.set_shader_parameter("intensity", lerpf(0.05, 0.55, dark))
 		if is_instance_valid(_lighthouse_light):
+			_lighthouse_light.visible = dark > 0.08
 			_lighthouse_light.light_energy = lerpf(0.6, 3.6, dark)
+
+	# Cull island landmark OmniLights during bright daylight (and clean freed refs)
+	var show_lamps := dark > 0.12
+	var li := _island_lights.size() - 1
+	while li >= 0:
+		var lm := _island_lights[li]
+		if not is_instance_valid(lm):
+			_island_lights.remove_at(li)
+		else:
+			lm.visible = show_lamps
+		li -= 1
 
 	for id_str in _idols.keys():
 		var idol = _idols[id_str]
@@ -302,7 +333,7 @@ func _make(key: Vector2i) -> Node3D:
 	island.add_child(ground)
 	_plant_palms(island, rng, r)
 	island.get_meta("info").solids = []
-	var few := 0.5 if OS.has_feature("mobile") else 1.0
+	var few := _veg_share
 	_scatter(island, rng, _plants.jungle_tree, int(r * 1.6 * few), Vector2(2.2, r * 0.35), Vector2(0.8, 1.4))
 	_scatter(island, rng, _plants.tropical_fern, int(r * 3.0 * few), Vector2(1.6, r * 0.3), Vector2(0.7, 1.5))
 	_scatter(island, rng, _plants.palm_cluster, int(r * 0.25 * few), Vector2(0.8, 2.5), Vector2(0.8, 1.2))
@@ -335,6 +366,7 @@ func _add_sight(island: Node3D, data: Dictionary) -> void:
 			glint.light_color = Color(1.0, 0.82, 0.30)
 			glint.light_energy = 1.6
 			glint.omni_range = 12.0
+			_register_light(glint, 38.0)
 			sight.add_child(glint)
 		"ruins":
 			var temple := RUINS_TEMPLE.instantiate() as Node3D
@@ -346,6 +378,7 @@ func _add_sight(island: Node3D, data: Dictionary) -> void:
 				glow.light_color = Color(1.0, 0.78, 0.24)
 				glow.light_energy = 2.0
 				glow.omni_range = 14.0
+				_register_light(glow, 42.0)
 				idol.add_child(glow)
 				_idols[Game.key_text(data.key)] = idol
 		"wreck":
@@ -356,6 +389,7 @@ func _add_sight(island: Node3D, data: Dictionary) -> void:
 			lantern.light_color = Color(0.95, 0.66, 0.30)
 			lantern.light_energy = 1.2
 			lantern.omni_range = 11.0
+			_register_light(lantern, 38.0)
 			sight.add_child(lantern)
 		"port":
 			var port := PORT_HAVEN.instantiate() as Node3D
@@ -366,6 +400,7 @@ func _add_sight(island: Node3D, data: Dictionary) -> void:
 			hearth.light_color = Color(1.0, 0.72, 0.34)
 			hearth.light_energy = 2.2
 			hearth.omni_range = 18.0
+			_register_light(hearth, 52.0)
 			port.add_child(hearth)
 			# Rotating volumetric coastal lighthouse beacon!
 			var beacon_loc := port.find_child("LighthouseBeacon", true, false) as Node3D
@@ -376,6 +411,9 @@ func _add_sight(island: Node3D, data: Dictionary) -> void:
 				_lighthouse_light.light_color = Color(1.0, 0.84, 0.45)
 				_lighthouse_light.light_energy = 3.0
 				_lighthouse_light.omni_range = 38.0
+				_lighthouse_light.distance_fade_enabled = true
+				_lighthouse_light.distance_fade_begin = 95.0
+				_lighthouse_light.distance_fade_length = 30.0
 				_lighthouse_pivot.add_child(_lighthouse_light)
 				_lighthouse_beam_mat = ShaderMaterial.new()
 				_lighthouse_beam_mat.shader = BEACON_SHADER
@@ -407,10 +445,17 @@ func _ghost_ship(island: Node3D) -> void:
 	for sail in model.sails:
 		sail.scale.y = 0.25
 	model.jib_sail.visible = false
-	for lamp in model.lamps:
-		lamp.light_color = Color(0.25, 0.95, 0.72)
-		lamp.light_energy = 1.6
-		lamp.omni_range = 16.0
+	for idx in model.lamps.size():
+		var lamp := model.lamps[idx]
+		if idx == 0:
+			lamp.light_color = Color(0.25, 0.95, 0.72)
+			lamp.light_energy = 1.8
+			lamp.omni_range = 18.0
+			lamp.distance_fade_enabled = true
+			lamp.distance_fade_begin = 60.0
+			lamp.distance_fade_length = 22.0
+		else:
+			lamp.queue_free()
 	_ghosts.append(island)
 
 # MultiMesh draws all palms of an island in one go
@@ -422,13 +467,13 @@ func _plant_palms(island: Node3D, rng: RandomNumberGenerator, r: float) -> void:
 	if data.kind != "island":
 		var sight := spot(data, 1.0, maxf(3.0, r * 0.15)) - island.position
 		clearing = Vector2(sight.x, sight.z)
-	for i in int(r * 3.0):
+	for i in int(r * 3.0 * lerpf(0.6, 1.0, _veg_share)):
 		var p := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * r
 		var y := height(island.get_meta("info"), p.x, p.y)
 		if y > 1.2 and y < r * 0.2 and p.distance_to(clearing) > (17.0 if data.kind == "port" else 13.0):
 			var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.7, 1.3))
 			spots.append(Transform3D(basis, Vector3(p.x, y, p.y)))
-	_batch(island, _palm_mesh, spots, 0.0, true)
+	_batch(island, _palm_mesh, spots, 460.0, true)
 
 # Spreads copies of a mesh over ground between two heights, away from the sight
 func _scatter(island: Node3D, rng: RandomNumberGenerator, mesh: Mesh, tries: int, band: Vector2, size: Vector2) -> void:
@@ -478,6 +523,7 @@ func _batch(island: Node3D, mesh: Mesh, spots: Array[Transform3D], reach: float,
 		if not shadow:
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		island.add_child(node)
+		_batches.append(node)
 
 # The real coastline, as points around the island centre (for the maps)
 func outline(data: Dictionary) -> PackedVector2Array:
@@ -495,12 +541,18 @@ func outline(data: Dictionary) -> PackedVector2Array:
 # sight: 1 in clear daylight, smaller when night or bad weather hides the distance.
 # limit: how far anything can be seen at all through fog (0 = no limit)
 func set_detail(sight: float, limit: float) -> void:
-	for node in find_children("*", "MultiMeshInstance3D", true, false):
-		var reach: float = node.get_meta("reach", 0.0) * sight
-		if limit > 0.0:
-			reach = minf(reach, limit) if reach > 0.0 else limit
-		node.visibility_range_end = reach
-		node.visibility_range_end_margin = 15.0
+	var i := _batches.size() - 1
+	while i >= 0:
+		var node := _batches[i]
+		if not is_instance_valid(node):
+			_batches.remove_at(i)
+		else:
+			var reach: float = float(node.get_meta("reach", 0.0)) * sight
+			if limit > 0.0:
+				reach = minf(reach, limit) if reach > 0.0 else limit
+			node.visibility_range_end = reach
+			node.visibility_range_end_margin = 15.0
+		i -= 1
 
 func set_wind(amount: float) -> void:
 	for leaf in _leaves:
