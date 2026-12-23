@@ -427,7 +427,7 @@ func _update_look(storm: float, flash: float) -> void:
 	_water_mat.set_shader_parameter("wind_power", Nature.wind_power)
 	_water_mat.set_shader_parameter("wave_time", _time)
 	_water_mat.set_shader_parameter("waves", Waves.params())
-	_env.fog_light_color = horizon
+	_env.fog_light_color = horizon.lerp(Color(0.11, 0.15, 0.16), _weather.fog * Nature.night())
 	_env.fog_density = lerpf(0.0009, 0.004, storm) + _weather.fog * _weather.fog * 0.012
 	_sky_mat.set_shader_parameter("cloudiness", _weather.cloud)
 	_sky_mat.set_shader_parameter("mist", _weather.fog)

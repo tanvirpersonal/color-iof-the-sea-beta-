@@ -21,6 +21,9 @@ var state := "Clear"
 var cloud := 0.15
 var rain := 0.0
 var fog := 0.0
+# Night has its own mist: usually none, sometimes thin, now and then a thick eerie one
+var night_fog := 0.0
+var _night_roll := 0.0
 var sea := 0.0
 var rainbow := 0.0
 
@@ -103,15 +106,33 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif event.physical_keycode == KEY_0:
 		_auto = true
 
+func _roll_night_fog(delta: float) -> void:
+	if not _auto or Nature.night() < 0.6:
+		night_fog = 0.0
+		_night_roll = 0.0  # roll again as soon as night falls
+		return
+	_night_roll -= delta
+	if _night_roll <= 0.0:
+		_night_roll = randf_range(40.0, 80.0)
+		var dice := randf()
+		night_fog = 1.0 if dice < 0.2 else (0.5 if dice < 0.5 else 0.0)
+
+func title() -> String:
+	if night_fog > 0.8:
+		return "Eerie Fog"
+	return "Night Mist" if night_fog > 0.0 and state in ["Clear", "Cloudy"] else state
+
 func update(delta: float, center: Vector3) -> void:
 	if _auto:
 		_next_change -= delta
 		if _next_change <= 0.0:
 			_enter(STATES[state].next.pick_random())
 			_next_change = randf_range(45.0, 90.0)
+	_roll_night_fog(delta)
 	var goal: Dictionary = STATES[state]
-	for key in ["storm", "cloud", "rain", "fog"]:
+	for key in ["storm", "cloud", "rain"]:
 		set(key, move_toward(get(key), goal[key], delta / PACE[key]))
+	fog = move_toward(fog, maxf(goal.fog, night_fog), delta / PACE.fog)
 	sea = move_toward(sea, goal.storm, delta / PACE.sea)
 	Nature.base_wind = move_toward(Nature.base_wind, goal.wind, delta / PACE.wind)
 	Waves.storm = sea
