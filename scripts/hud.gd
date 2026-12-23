@@ -26,9 +26,9 @@ func set_prompt(text: String, usable: bool) -> void:
 	_usable = usable
 	_prompt_text = text
 	_icon = ""
-	for pair in [["wheel", "wheel"], ["sails", "sail"], ["anchor", "anchor"], ["chart", "map"], ["ashore", "down"],
+	for pair in [["wheel", "wheel"], ["sails", "sail"], ["anchor", "anchor"], ["chart", "map"], ["map table", "map"], ["ashore", "down"],
 			["row back", "boat"], ["chest", "chest"], ["search", "chest"], ["salvage", "chest"], ["haul", "chest"],
-			["harbour", "coin"], ["Gangway", "down"]]:
+			["bell", "coin"], ["harbour", "coin"], ["Gangway", "down"]]:
 		if text.contains(pair[0]):
 			_icon = pair[1]
 			break
@@ -190,16 +190,16 @@ func _tag(mid: Vector2, ship, target: Dictionary, kind_label: String, is_custom:
 func _key_hints() -> void:
 	var rows: Array
 	if main._adventure.ashore:
-		rows = [["W A S D", "Walk  (Shift: Sprint)"], ["E", "Interact"], ["L", "Lantern"], ["Q / M", "Spyglass / Chart"]]
+		rows = [["W A S D", "Walk  (Shift: Sprint)"], ["C", "Captain 1st-person"], ["E / L", "Interact / Lantern"], ["Q / M", "Spyglass / Chart"]]
 	elif main._station == "helm":
-		rows = [["W S / A D", "Sails / Steer"], ["Q / M", "Spyglass / Chart"], ["X / E", "Anchor / Deck"], ["J / Esc", "Log / Menu"]]
+		rows = [["W S / A D", "Sails / Steer"], ["C / E", "1st-person / Walk ship"], ["V / B", "Swap ship mode"], ["Q / M / X", "Spy / Chart / Anchor"]]
 	else:
-		rows = [["W A S D", "Walk deck"], ["E", "Use station"], ["Q / L", "Spyglass / Lantern"], ["M / J", "Chart / Log"]]
+		rows = [["W A S D", "Walk decks & interior"], ["C / E", "1st-person / Interact"], ["V / B", "Swap ship mode"], ["Q / L / M", "Spy / Lantern / Chart"]]
 	for i in rows.size():
 		var at := Vector2(24, size.y - 152 + i * 33)
-		_chip(Rect2(at, Vector2(252, 27)))
+		_chip(Rect2(at, Vector2(268, 27)))
 		_text(at + Vector2(12, 19), rows[i][0], 14, GOLD)
-		_text(at + Vector2(96, 19), rows[i][1], 14)
+		_text(at + Vector2(104, 19), rows[i][1], 14)
 
 func _draw_spyglass() -> void:
 	var blend: float = main._camera.spy_blend()
@@ -313,14 +313,27 @@ func _draw() -> void:
 	if not target.is_empty():
 		_tag(Vector2(size.x - 110, 315 if touch else 138), ship, target, kind_label, is_custom)
 
-	# Ashore exploration tracker (Island name, coins collected, summit flag status!)
+	# Ashore exploration tracker OR Captain View / Ship Interior Deck indicator!
 	if main._adventure.ashore and not main._adventure.island.is_empty():
 		var isl_name: String = main._adventure.island.name
 		var exp_status: String = main._adventure.explore_status()
 		var header := "%s  —  %s" % [isl_name, exp_status]
+		if main._camera.first_person:
+			header = "Captain View  ·  " + header
 		var w := ThemeDB.fallback_font.get_string_size(header, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 36.0
 		_chip(Rect2(size.x / 2.0 - w / 2.0, 68, w, 34), Color(0.10, 0.08, 0.05, 0.82), Color(GOLD, 0.7))
 		_text(Vector2(size.x / 2.0, 91), header, 16, Color(0.98, 0.90, 0.68), true)
+	elif main._camera.first_person or main._station != "helm":
+		var zone: String = ship.model.deck_zone_name(main._player.position)
+		var prefix := "Captain View  ·  " if main._camera.first_person else "Aboard  ·  "
+		var header := prefix + zone
+		var w := ThemeDB.fallback_font.get_string_size(header, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 34.0
+		_chip(Rect2(size.x / 2.0 - w / 2.0, 66, w, 32), Color(0.08, 0.07, 0.05, 0.78), Color(GOLD, 0.65))
+		_text(Vector2(size.x / 2.0, 87), header, 15, Color(0.98, 0.91, 0.70), true)
+
+	# Subtle center dot in 1st-person Captain View so looking at interactables feels crisp
+	if main._camera.first_person and spy_b < 0.1:
+		draw_circle(size / 2.0, 2.5, Color(1.0, 0.95, 0.80, 0.65))
 
 	if not touch:
 		_key_hints()

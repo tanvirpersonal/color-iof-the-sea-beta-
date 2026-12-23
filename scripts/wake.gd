@@ -1,8 +1,5 @@
 extends Node3D
-# Wake behind the stern and spray at the bow, all generated in code.
-
-const STERN := 6.0  # metres behind the ship's centre where the wake starts
-const BOW := 8.5
+# Wake behind the stern, hull foam collar, and bow spray — adapts automatically to whichever ship model is active!
 
 var _sprays: Array[GPUParticles3D] = []
 const LIFE := 6.0  # seconds a stretch of foam lasts
@@ -13,30 +10,35 @@ var _strip := ImmediateMesh.new()
 var _strip_mat := ShaderMaterial.new()
 var _collar := MeshInstance3D.new()
 var _collar_mat := ShaderMaterial.new()
+var _built_model := ""
 
-# A strip of water around the hull, from the planks (UV.x = 0) outwards (UV.x = 1)
-func _setup_collar() -> void:
-	var shape := ShipModel.new()
+func rebuild_collar(model: ShipModel) -> void:
+	_built_model = model.model_id
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var z_bow := -13.8 if model.model_id == "galleon_16c" else -8.0
+	var z_stern := 12.6 if model.model_id == "galleon_16c" else 6.8
 	for side in [-1.0, 1.0]:
 		for i in 32:
 			var quad: Array[Vector3] = []
 			var uv: Array[Vector2] = []
 			for j in [i, i + 1]:
-				var z := lerpf(-8.0, 6.8, j / 32.0)
-				var half: float = shape._shape(z).x * 0.88
+				var t: float = float(j) / 32.0
+				var z := lerpf(z_bow, z_stern, t)
+				var half: float = (model.galleon_half_beam(z, 0.2) * 0.96) if model.model_id == "galleon_16c" else (model._shape(z).x * 0.88)
 				for out in [0.0, 1.0]:
-					quad.append(Vector3(side * (half + out * 1.5), 0, z - (1.0 - j / 32.0) * out * 0.8))
-					uv.append(Vector2(out, j / 32.0))
+					quad.append(Vector3(side * (half + out * 1.8), 0, z - (1.0 - t) * out * 0.9))
+					uv.append(Vector2(out, t))
 			for k in [0, 1, 2, 2, 1, 3]:
 				st.set_uv(uv[k])
 				st.add_vertex(quad[k])
 	_collar.mesh = st.commit()
+
+func _setup_collar() -> void:
 	_collar_mat.shader = preload("res://shaders/hullfoam.gdshader")
 	_collar.material_override = _collar_mat
 	_collar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_collar.extra_cull_margin = 8.0
+	_collar.extra_cull_margin = 12.0
 	add_child(_collar)
 
 func _setup_trail() -> void:
@@ -45,13 +47,16 @@ func _setup_trail() -> void:
 	node.mesh = _strip
 	node.material_override = _strip_mat
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.extra_cull_margin = 16.0
+	node.extra_cull_margin = 20.0
 	add_child(node)
 
 # Remember where the bow has been and stretch one strip of foam along that path
 func _update_trail(delta: float, ship: Node3D, time: float, light: float, forward: Vector3, right: Vector3) -> void:
 	var size: float = ship.body.scale.x
-	var head := {"pos": ship.position + forward * 7.5 * size, "right": right, "age": 0.0,
+	var sp: Dictionary = ship.model.spec()
+	var bow_len: float = float(sp.wake_bow) * size
+	var width_scale: float = float(sp.wake_half_width) / 2.75 * size
+	var head := {"pos": ship.position + forward * bow_len * 0.88, "right": right, "age": 0.0,
 		"power": clampf((ship.speed - 0.5) / 7.0, 0.0, 1.0)}
 	for point in _path:
 		point.age += delta
@@ -73,8 +78,7 @@ func _update_trail(delta: float, ship: Node3D, time: float, light: float, forwar
 				var point: Dictionary = points[i + corner[1]]
 				var x: float = (j + corner[0]) * 2.0 / ACROSS - 1.0
 				var age: float = point.age / LIFE
-				# Hugs the bow, opens along the hull, then spreads wide astern
-				var half: float = (0.6 + 4.2 * smoothstep(0.0, 0.12, age) + 7.0 * age) * size
+				var half: float = (0.65 + 4.3 * smoothstep(0.0, 0.12, age) + 7.2 * age) * width_scale
 				_strip.surface_set_uv(Vector2(x, age))
 				_strip.surface_set_uv2(Vector2(point.power, 0))
 				_strip.surface_add_vertex(point.pos + point.right * x * half)
@@ -118,7 +122,10 @@ func _setup_spray() -> void:
 		_sprays.append(spray)
 
 func update(delta: float, ship: Node3D, time: float, storm: float) -> void:
+	if _built_model != ship.model.model_id:
+		rebuild_collar(ship.model)
 	var size: float = ship.body.scale.x
+	var sp: Dictionary = ship.model.spec()
 	var forward := Vector3(-sin(ship.heading), 0, -cos(ship.heading))
 	var right := Vector3(cos(ship.heading), 0, -sin(ship.heading))
 	var dim := lerpf(1.0, 0.3, Nature.night())
@@ -130,13 +137,18 @@ func update(delta: float, ship: Node3D, time: float, storm: float) -> void:
 	_collar_mat.set_shader_parameter("light", lerpf(1.0, 0.45, storm) * dim)
 	_collar_mat.set_shader_parameter("strength", clampf(0.55 + ship.speed / 20.0 + storm * 0.3, 0.0, 1.0))
 	ship_data = Vector4(ship.position.x, ship.position.z, ship.heading, clampf((ship.speed - 1.0) / 10.0, 0.0, 1.0))
+	var hull_cut: Vector4 = ship.model.hull_cutout_uniform(size)
 	_collar_mat.set_shader_parameter("ship", ship_data)
 	_strip_mat.set_shader_parameter("ship", ship_data)
+	_collar_mat.set_shader_parameter("ship_hull", hull_cut)
+	_strip_mat.set_shader_parameter("ship_hull", hull_cut)
 	_update_trail(delta, ship, time, lerpf(1.0, 0.45, storm) * dim, forward, right)
+	var bow_z := float(sp.wake_bow)
+	var spray_side := 1.9 if ship.model.model_id == "galleon_16c" else 1.4
 	for spray in _sprays:
 		var side: float = spray.get_meta("side")
-		var at: Vector3 = ship.position + (forward * BOW + right * side * 1.4) * size
-		spray.position = Vector3(at.x, Waves.height(at.x, at.z, time) + 0.2, at.z)
+		var at: Vector3 = ship.position + (forward * bow_z + right * side * spray_side) * size
+		spray.position = Vector3(at.x, Waves.height(at.x, at.z, time) + 0.25, at.z)
 		spray.rotation.y = ship.heading
 		spray.emitting = ship.speed > 3.0
 		spray.amount_ratio = clampf(ship.speed / 14.0, 0.05, 1.0)

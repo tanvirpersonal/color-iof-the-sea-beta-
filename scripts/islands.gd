@@ -175,7 +175,8 @@ func collide(ship: Node3D) -> float:
 		var data: Dictionary = island.get_meta("info")
 		if Vector2(ship.position.x - island.position.x, ship.position.z - island.position.z).length() > data.radius * 1.3 + 14.0:
 			continue
-		for offset in [8.0, 0.0, -7.0]:
+		var sp: Dictionary = ship.model.spec()
+		for offset in [float(sp.bow_probe), 0.0, -float(sp.stern_probe)]:
 			var p: Vector3 = ship.position + forward * offset * size - island.position
 			if height(data, p.x, p.z) > -0.8:
 				ship.position += Vector3(p.x, 0, p.z).normalized() * 0.5
@@ -401,7 +402,7 @@ func _ghost_ship(island: Node3D) -> void:
 	hulk.position.y = -0.2
 	island.add_child(hulk)
 	var model := ShipModel.new()
-	model.build(hulk)
+	model.build(hulk, "classic")
 	model.apply_style("brig", "phantom")
 	for sail in model.sails:
 		sail.scale.y = 0.25

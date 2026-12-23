@@ -43,13 +43,74 @@ func setup(owner_node: Node) -> void:
 func apply_ship() -> void:
 	var stats: Dictionary = Game.SHIPS[game.data.ship]
 	var ship = main._ship
+	var model_id := str(game.data.get("ship_model", "galleon_16c"))
+	if not ShipModel.MODELS.has(model_id):
+		model_id = "galleon_16c"
+	var theme_id := str(game.data.get("theme", "ivory"))
+	ship.swap_model(model_id, game.data.ship, theme_id)
+	var sp: Dictionary = ship.model.spec()
 	ship.max_speed = stats.speed * (1.0 + 0.1 * game.level("sails"))
 	ship.turn_rate = stats.turn * (1.0 + 0.15 * game.level("rudder"))
 	ship.roll_factor = stats.roll
-	ship.body.scale = Vector3.ONE * stats.size * 1.35
-	main._player.scale = Vector3.ONE / ship.body.scale.x
-	ship.model.apply_style(game.data.ship, str(game.data.get("theme", "ivory")))
+	ship.body.scale = Vector3.ONE * stats.size * float(sp.base_scale)
+	main._camera.set_ship_profile(sp)
+	if not ashore:
+		main._player.scale = Vector3.ONE / ship.body.scale.x
+		if main._station == "helm":
+			main._stand_at("helm")
+		else:
+			var h: float = ship.model.deck_height(main._player.position.x, main._player.position.z, main._player.position.y)
+			if h < -1000.0:
+				main._stand_at("sails")
+			else:
+				main._player.position.y = h
 	game.data.hp = minf(game.data.hp, game.max_hull())
+
+func set_ship_model(model_id: String) -> void:
+	if not ShipModel.MODELS.has(model_id):
+		return
+	game.data.ship_model = model_id
+	apply_ship()
+	main._ambience.bell()
+	main._ui.say("Ship swapped: " + ShipModel.MODELS[model_id].name)
+	save()
+
+func quick_swap_model() -> void:
+	var cur := str(game.data.get("ship_model", "galleon_16c"))
+	var next := "classic" if cur == "galleon_16c" else "galleon_16c"
+	set_ship_model(next)
+
+func open_ship_swap(from_port := false) -> void:
+	var d := game.data
+	var cur_model := str(d.get("ship_model", "galleon_16c"))
+	var free_swap := bool(d.get("swap_mode", true))
+	var options := [["— 3D Ship Model (swap anytime) —", null, false]]
+	for mid in ShipModel.MODELS:
+		var m: Dictionary = ShipModel.MODELS[mid]
+		var tag := "  [Active]" if cur_model == mid else "  (Switch)"
+		options.append([m.name + tag, func():
+			set_ship_model(mid)
+			open_ship_swap(from_port), cur_model != mid])
+	options.append(["— Vessel Handling Class —", null, false])
+	options.append(["Free-Swap Fleet Mode: " + ("ON (swap classes anywhere)" if free_swap else "OFF (buy at Port Haven)"), func():
+		d.swap_mode = not free_swap
+		save()
+		open_ship_swap(from_port), true])
+	for cid in Game.SHIPS:
+		var st: Dictionary = Game.SHIPS[cid]
+		var can_use: bool = free_swap or d.owned.has(cid)
+		var ctag := "  [Active]" if d.ship == cid else ("  (Swap now)" if can_use else "  (Buy at Port Haven)")
+		options.append([st.name + ctag, func():
+			var share: float = d.hp / game.max_hull()
+			d.ship = cid
+			d.hp = game.max_hull() * share
+			apply_ship()
+			main._ambience.bell()
+			main._ui.say("Class swapped: " + st.name)
+			save()
+			open_ship_swap(from_port), d.ship != cid and can_use])
+	options.append(["Back to " + ("Port Haven" if from_port else "Pause Menu"), open_port if from_port else open_pause, true])
+	main._ui.menu("Swap Ship Mode", options, "Active Model: %s   ·   Hotkey: B (instant swap) / V (this menu)" % ShipModel.MODELS[cur_model].name)
 
 func save() -> void:
 	var ship = main._ship
@@ -514,6 +575,7 @@ func open_port() -> void:
 				main._ui.say("Hull repaired to full strength!")
 			_refresh_port(), repair > 0 and gold >= repair],
 		["Shipyard & Hull Upgrades", open_shipyard, true],
+		["Swap Ship Model / Fleet (V)", open_ship_swap.bind(true), true],
 		["Sail & Hull Painter (Themes)", open_painter, true],
 		["Harbour Voyages" + (" (Active)" if not d.mission.is_empty() else " (Optional)"), open_missions, true],
 		["Buy Treasure Map (120 gold)", func():
@@ -660,7 +722,12 @@ func open_chart(reset_view := true) -> void:
 
 func open_pause() -> void:
 	var d := game.data
+	var cur_model := str(d.get("ship_model", "galleon_16c"))
 	main._ui.menu("Color of the Sea", [
+		["Camera: " + ("Captain View (1st-Person) -> 3rd-Person" if main._camera.first_person else "3rd-Person -> Captain View (1st-Person)") + " (C)", func():
+			main.toggle_captain_view()
+			main._ui.close(), true],
+		["Swap Ship Mode (V) — " + ShipModel.MODELS.get(cur_model, ShipModel.MODELS["galleon_16c"]).name, open_ship_swap.bind(false), true],
 		["Captain's Log & Relics (J)", open_log.bind(false), true],
 		["Sea Chart (M)", func(): open_chart(true), true],
 		["Save voyage now", func():

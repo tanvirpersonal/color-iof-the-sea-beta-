@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never;
 
 uniform vec4 waves[6];
+uniform vec4 ship_hull = vec4(0.0);
 uniform float wave_time = 0.0;
 uniform float light = 1.0;
 #include "res://shaders/shipwave.gdshaderinc"
@@ -36,6 +37,19 @@ void vertex() {
 }
 
 void fragment() {
+	if (ship_hull.w > 0.5) {
+		vec2 srel = at - ship.xy;
+		vec2 sf = vec2(-sin(ship.z), -cos(ship.z));
+		float salong = dot(srel, sf);
+		float sside = abs(dot(srel, vec2(-sf.y, sf.x)));
+		if (salong > -ship_hull.z && salong < ship_hull.y) {
+			float u = clamp((ship_hull.y - salong) / max(ship_hull.y + ship_hull.z, 0.1), 0.0, 1.0);
+			float taper = u < 0.42 ? pow(u / 0.42, 0.58) : mix(1.0, 0.62, pow((u - 0.42) / 0.58, 1.5));
+			if (sside < ship_hull.x * taper) {
+				discard;
+			}
+		}
+	}
 	float age = UV.y;
 	// Swirl the pattern so it never looks stamped
 	vec2 warp = vec2(fbm(at * 0.35 + wave_time * 0.15), fbm(at * 0.35 - wave_time * 0.12)) * 2.2;

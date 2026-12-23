@@ -93,9 +93,11 @@ func _process(delta: float) -> void:
 	Nature.update(delta, _weather.storm)
 	_weather.update(delta, _ship.position)
 	_update_look(_weather.storm, _weather.flash)
-	_ship.sail_step(delta, _time)
+	var player_local := Vector3.INF if _adventure.ashore else _player.position
+	_ship.sail_step(delta, _time, player_local)
 	_wake.update(delta, _ship, _time, _weather.storm)
 	_water_mat.set_shader_parameter("ship", _wake.ship_data)
+	_water_mat.set_shader_parameter("ship_hull", _ship.model.hull_cutout_uniform(_ship.body.scale.x))
 	_sounds.update(delta, _ship, _weather.storm)
 	_islands.update(_ship.position)
 	_islands.animate(delta, _time, _weather.storm, _adventure.game.data.looted)
@@ -117,14 +119,17 @@ func _process(delta: float) -> void:
 	_ambience.update(delta, close, _weather.storm)
 
 func _stand_at(station: String) -> void:
-	var p: Vector2 = ShipModel.STATIONS_USE[station]
-	_player.position = Vector3(p.x, _ship.model.deck_height(p.x, p.y), p.y)
+	_player.position = _ship.model.station_pos(station)
 
 func _update_captain(delta: float) -> void:
 	var input := Vector2(Input.get_axis("turn_left", "turn_right"), Input.get_axis("sail_up", "sail_down"))
 	if _ui.is_open():
 		input = Vector2.ZERO
 	_player.sprinting = Input.is_key_pressed(KEY_SHIFT)
+	_player.set_first_person(_camera.first_person)
+	# Release mouse cursor whenever a menu or chart is open
+	if (_ui.is_open() or not _camera.first_person) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_ship.helm = Vector2.ZERO
 	if not _adventure.ashore:
 		# The captain stays man-sized however big the ship is
@@ -133,7 +138,8 @@ func _update_captain(delta: float) -> void:
 	var prompt := ""
 	_action = Callable()
 	if _adventure.ashore:
-		var direction := Vector3(input.x, 0, input.y).limit_length().rotated(Vector3.UP, _ship.heading + _camera.yaw())
+		var walk_yaw := _camera.yaw() if _camera.first_person else (_ship.heading + _camera.yaw())
+		var direction := Vector3(input.x, 0, input.y).limit_length().rotated(Vector3.UP, walk_yaw)
 		_player.walk(delta, direction, _adventure.ground, 2.2, true)
 		_player.update_visuals(delta, false, true)
 		_adventure.explore(delta)
@@ -141,13 +147,16 @@ func _update_captain(delta: float) -> void:
 		if found_land:
 			prompt = found_land[0]
 			_action = found_land[1]
-		_camera.follow(_player.position + Vector3(0, 1.55, 0), _ship.heading)
-		_camera.keep_clear(_adventure.terrain)
+		if _camera.first_person:
+			_camera.follow_first_person(_player.position + Vector3(0, 1.62, 0), Basis.IDENTITY, _player.head_bob())
+		else:
+			_camera.follow(_player.position + Vector3(0, 1.55, 0), _ship.heading)
+			_camera.keep_clear(_adventure.terrain)
 	elif _station == "helm":
 		_ship.helm = Vector2(-input.x, -input.y)
 		_player.rotation.y = 0.0
 		_player.update_visuals(delta, true, false)
-		prompt = "A/D steer, W/S sails  ·  E: leave wheel"
+		prompt = "Captain View (Helm)  ·  A/D steer, W/S sails  ·  E: walk ship & interior" if _camera.first_person else "A/D steer, W/S sails  ·  E: walk deck & interior"
 		_action = func(): _station = ""
 		var near_flotsam := _flotsam.nearby_prompt(_ship)
 		var near: Dictionary = _adventure.can_land()
@@ -163,10 +172,16 @@ func _update_captain(delta: float) -> void:
 			_action = _adventure.loot.bind(ghost)
 		elif near:
 			prompt = "X: drop anchor to go ashore on " + near.name
-		_camera.follow(Vector3(_ship.position.x, 4.0, _ship.position.z), _ship.heading)
+		if _camera.first_person:
+			var eye := _player.to_global(Vector3(0, 1.74, 0.08))
+			_camera.follow_first_person(eye, _ship.body.global_basis, _player.head_bob())
+		else:
+			_camera.follow(Vector3(_ship.position.x, float(_ship.model.spec().cam_height), _ship.position.z), _ship.heading)
 	else:
 		var move := Vector3(input.x, 0, input.y).limit_length().rotated(Vector3.UP, _camera.yaw())
-		_player.walk(delta, move, _ship.model.deck_height, 2.0, false)
+		var deck_fn := func(x: float, z: float) -> float:
+			return _ship.model.deck_height(x, z, _player.position.y)
+		_player.walk(delta, move, deck_fn, 2.8, false)
 		_player.update_visuals(delta, false, false)
 		var found := _near_station()
 		var ghost: Dictionary = _adventure.derelict_in_reach()
@@ -181,8 +196,16 @@ func _update_captain(delta: float) -> void:
 			prompt = "E: haul floating salvage aboard"
 			_action = _flotsam.scoop.bind(near_flotsam.key)
 		elif found == "chart":
-			prompt = "E: look at the sea chart"
+			prompt = "E: inspect nautical map table (sea chart)"
 			_action = _adventure.open_chart
+		elif found == "cabin_chest":
+			prompt = "E: inspect Captain's treasure chest (Log & Relics)"
+			_action = _adventure.open_log.bind(false)
+		elif found == "bell":
+			prompt = "E: ring the ship's brass bell"
+			_action = func():
+				_ambience.bell()
+				_ui.say("All hands! The ship's bell rings across the sea.")
 		elif found == "gangway":
 			var land: Dictionary = _adventure.can_land()
 			if land and _ship.anchored:
@@ -203,20 +226,26 @@ func _update_captain(delta: float) -> void:
 		elif found == "anchor":
 			prompt = "E: raise anchor" if _ship.anchored else "E: drop anchor"
 			_action = _toggle_anchor
-		_camera.follow(_player.global_position + Vector3(0, 1.55, 0), _ship.heading)
+		if _camera.first_person:
+			var eye := _player.to_global(Vector3(0, 1.62, 0.0))
+			_camera.follow_first_person(eye, _ship.body.global_basis, _player.head_bob())
+		else:
+			_camera.follow(_player.global_position + Vector3(0, 1.55, 0), _ship.heading)
 	if _touch:
 		_touch.can_use = _action.is_valid()
 		_touch.menu_open = _ui.panel.visible
 		_touch.chart_open = _ui.chart.visible
 		_touch.ashore = _adventure.ashore
-		prompt = prompt.replace("X: drop", "ANCHOR: drop").replace("A/D steer, W/S sails  ·  E: leave", "Joystick: steer & sails  ·  USE: leave").replace("E: ", "USE: ")
+		prompt = prompt.replace("X: drop", "ANCHOR: drop").replace("A/D steer, W/S sails", "Joystick: steer & sails").replace("E: ", "USE: ")
 	_hud.set_prompt("" if _ui.is_open() else prompt, _action.is_valid())
 
 func _near_station() -> String:
 	var here := Vector2(_player.position.x, _player.position.z)
-	for station in ShipModel.STATIONS_USE:
-		if here.distance_to(ShipModel.STATIONS_USE[station]) < 1.3 and absf(
-				_player.position.y - _ship.model.deck_height(ShipModel.STATIONS_USE[station].x, ShipModel.STATIONS_USE[station].y)) < 0.8:
+	var table: Dictionary = _ship.model.stations_use()
+	for station in table:
+		var sp: Vector2 = table[station]
+		var sy: float = _ship.model.station_pos(station).y
+		if here.distance_to(sp) < 1.6 and absf(_player.position.y - sy) < 1.1:
 			return station
 	return ""
 
@@ -226,6 +255,24 @@ func _toggle_anchor() -> void:
 	_ship.anchored = not _ship.anchored
 	_ambience.bell()
 	_ui.say("Anchor dropped!" if _ship.anchored else "Anchor weighed — ready to sail!")
+
+func _unhandled_input(event: InputEvent) -> void:
+	# Clicking the viewport in 1st-person Captain View captures mouse for effortless FPS look
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if _camera.first_person and not _ui.is_open() and not _ui.touch and DisplayServer.get_name() != "headless":
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func toggle_captain_view() -> void:
+	var fp: bool = _camera.toggle_first_person(true)
+	_player.set_first_person(fp)
+	_ambience.spyglass_click(fp)
+	if fp:
+		if not _ui.touch and not _ui.is_open() and DisplayServer.get_name() != "headless":
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		_ui.say("Captain View (1st-Person) — E to walk decks & interior, C for 3rd-Person")
+	else:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		_ui.say("3rd-Person Follow View")
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event.is_pressed() or event.is_echo():
@@ -255,8 +302,18 @@ func _press(key: int) -> void:
 		else:
 			_camera.spyglass = false
 			_adventure.open_log(false)
+	elif key == KEY_V:
+		if _ui.panel.visible:
+			_ui.close()
+		else:
+			_camera.spyglass = false
+			_adventure.open_ship_swap(false)
 	elif _ui.is_open():
 		return
+	elif key == KEY_B:
+		_adventure.quick_swap_model()
+	elif key == KEY_C:
+		toggle_captain_view()
 	elif key == KEY_Q:
 		_camera.spyglass = not _camera.spyglass
 		_ambience.spyglass_click(_camera.spyglass)

@@ -75,6 +75,23 @@ static func draw(c: CanvasItem, name: String, p: Vector2, r: float, col := Color
 		"pin":
 			c.draw_circle(p + Vector2(0, -0.35) * r, r * 0.42, col)
 			line.call([Vector2(0, 0.05), Vector2(0, 0.9)])
+		"swap":
+			line.call([Vector2(-0.75, -0.35), Vector2(0.75, -0.35), Vector2(0.35, -0.75)])
+			line.call([Vector2(0.75, -0.35), Vector2(0.35, 0.05)])
+			line.call([Vector2(0.75, 0.35), Vector2(-0.75, 0.35), Vector2(-0.35, 0.75)])
+			line.call([Vector2(-0.75, 0.35), Vector2(-0.35, -0.05)])
+		"eye":
+			var top_arc: Array = []
+			var bot_arc: Array = []
+			for i in 9:
+				var u := float(i) / 8.0 * 2.0 - 1.0
+				var y := (1.0 - u * u) * 0.52
+				top_arc.append(Vector2(u * 0.9, -y))
+				bot_arc.append(Vector2(u * 0.9, y))
+			line.call(top_arc)
+			line.call(bot_arc)
+			c.draw_arc(p, r * 0.28, 0, TAU, 16, col, w, true)
+			c.draw_circle(p, r * 0.12, col)
 		_:  # use
 			c.draw_arc(p, r * 0.75, 0, TAU, 24, col, w, true)
 			c.draw_circle(p, r * 0.3, col)

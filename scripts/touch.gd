@@ -31,10 +31,12 @@ func _buttons() -> Array:
 		return [[KEY_M, "CLOSE", Vector2(w - 90, 80), 60.0]]
 	var out := [
 		[KEY_ESCAPE, "MENU", Vector2(w - 64, 58), 42.0],
-		[KEY_M, "MAP", Vector2(w - 160, 58), 42.0],
-		[KEY_Q, "SPY", Vector2(w - 256, 58), 42.0],
-		[KEY_0, "SKY", Vector2(w - 352, 58), 42.0],
-		[KEY_T, "TIME", Vector2(w - 448, 58), 42.0],
+		[KEY_M, "MAP", Vector2(w - 156, 58), 42.0],
+		[KEY_C, "1ST", Vector2(w - 248, 58), 42.0],
+		[KEY_Q, "SPY", Vector2(w - 340, 58), 42.0],
+		[KEY_V, "SWAP", Vector2(w - 432, 58), 42.0],
+		[KEY_0, "SKY", Vector2(w - 524, 58), 42.0],
+		[KEY_T, "TIME", Vector2(w - 616, 58), 42.0],
 		[KEY_L if ashore else KEY_X, "LIGHT" if ashore else "ANCHOR", Vector2(w - 280, h - 90), 58.0],
 		[KEY_F, "SAIL", Vector2(w - 420, h - 90), 58.0]]
 	if can_use:
@@ -101,7 +103,7 @@ func _input(event: InputEvent) -> void:
 
 func _draw() -> void:
 	var icons := {
-		KEY_ESCAPE: "menu", KEY_M: "map", KEY_Q: "spyglass", KEY_0: "cloud",
+		KEY_ESCAPE: "menu", KEY_M: "map", KEY_C: "eye", KEY_Q: "spyglass", KEY_V: "swap", KEY_0: "cloud",
 		KEY_T: "moon", KEY_X: "anchor", KEY_L: "lantern", KEY_F: "sail", KEY_E: "use"
 	}
 	for button in _buttons():

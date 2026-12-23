@@ -12,14 +12,16 @@ A relaxed pirate sailing adventure made with Godot 4 (4.2 or newer). Sail, explo
 2. Download this repo as a ZIP and unzip it.
 3. In Godot, tap **Import**, choose `project.godot`, then press play.
 
-Touch controls: left joystick to walk or steer (up / down trims sails at the wheel), **USE**, **SAIL**, **ANCHOR** (switches to **LANTERN** ashore), **SPYGLASS**, **MAP**, **SKY** (weather), **TIME**, **MENU**. Drag to look, pinch to zoom.
+Touch controls: left joystick to walk or steer (up / down trims sails at the wheel), **USE**, **SAIL**, **ANCHOR** (switches to **LANTERN** ashore), **1ST** (Captain 1st-person view), **SPYGLASS**, **SWAP SHIP**, **MAP**, **SKY** (weather), **TIME**, **MENU**. Drag to look, pinch to zoom.
 
 ## Keyboard controls
 | Key | Action |
 |---|---|
 | A / D, W / S at the wheel | Steer, raise / lower sails |
-| WASD away from the wheel | Walk (`Shift` to sprint ashore) |
-| E | Use station / interact / haul salvage / go ashore |
+| WASD away from the wheel | Walk all ship decks & interiors (Main Deck, Forecastle, Quarterdeck, Poop Deck, Captain's Great Cabin, Lower Gun Deck, Cargo Hold) or islands (`Shift` to sprint ashore) |
+| C | Toggle **Captain View (1st-Person)** — steer behind the wheel or walk through every deck & interior room (`Esc` releases cursor for menus) |
+| E | Use station / interact (helm, sails, anchor, brass bell, cabin map table & chest) / haul salvage / go ashore |
+| V / B | **Swap Ship Mode** menu (`V`) / instant live ship model swap (`B`) |
 | Q | Raise / lower Brass Spyglass (charts distant islands & wildlife) |
 | L | Toggle Captain's brass hand-lantern (auto-lights at dusk/night) |
 | F | Lower / furl all sails |
@@ -35,6 +37,7 @@ Touch controls: left joystick to walk or steer (up / down trims sails at the whe
 Menu (`Esc`) > **Graphics** (Low, Medium, High, Ultra) and **Audio & Music** (Mute, Master volume, Sea Shanty volume). Stored separately in `user://graphics.cfg` so starting a new voyage keeps your preferences.
 
 ## Things to do
+- **Captain View — 1st-Person (`C` or `1ST` touch button / Pause Menu):** step directly into the captain's eyes! Steer behind the carved oak helm wheel, press `E` to leave the wheel, and roam freely across every level of the 16th-Century Galleon: Main Weather Deck, Forecastle (with interactive brass ship's bell & capstan), Quarterdeck, Poop Deck, **Captain's Great Cabin** (auto-opening double doors, interactive Nautical Map Table & Captain's Treasure Chest), **Lower Gun Deck** (via the central companionway staircase, lined with broadside cannons and warmly lit lanterns), and the watertight **Cargo Hold** (via the hold ladder, stacked with oak rum barrels and cargo crates), plus 1st-person island exploration ashore.
 - **Explore an endless sea:** discover tropical islands, treasure camps, overgrown ancient sea-temples, beached shipwrecks, and bobbing emerald-lit ghost ships.
 - **Brass Spyglass (`Q`):** peer across the horizon to identify and chart uncharted islands, ghost ships, humpback whales, and dolphin pods from up to 1.5 km away.
 - **Living ocean:** watch seagulls wheel overhead, dolphins leap along your bow wave, humpback whales breach with tall mist spouts, and bioluminescent manta rays glide through turquoise coastal shallows.
@@ -61,7 +64,9 @@ Progress saves automatically to `user://save.json` (atomic temp-file write; back
 | `shaders/` | Turquoise shallow water + shoreline surf, normal-mapped islands, sky/cirrus/shooting stars, sails, flags, wildlife, lighthouse beacon |
 | `tools/` | Blender 5.3 generators (`make_ship.py`, `make_models.py`, `make_world_models.py`) and asset generator (`make_assets.py`) |
 
-## Ships and upgrades
+## Ships, Ship Swap Mode & upgrades
+- **Swap Ship Mode (`V` menu, `B` instant swap, or Pause / Port Haven):** switch live on the water between the hero **16th-Century Pirate Galleon** (`models/pirate_ship_16c.glb`, with carved golden dragon figurehead, multi-tier walkable decks, auto-opening Captain's Great Cabin, blend-shape furling/gusting sails, waving flags, spinning capstan, twin bow anchors, and stern lantern sockets) and the **Classic Pirate Brigantine** (`models/pirate_ship.glb`). Free-Swap Fleet Mode also lets you switch between Brigantine, Sloop, and Galleon handling classes anywhere at sea.
+
 | Ship | Price | Top speed | Hull |
 |---|---|---|---|
 | Brigantine | free | 24 | 100 |

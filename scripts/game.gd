@@ -9,7 +9,8 @@ const SHIPS := {
 	"galleon": {"name": "Galleon (steady, tough, slow)", "price": 1500, "speed": 20.0, "turn": 0.42, "hull": 190.0, "roll": 0.5, "size": 1.25}}
 const UPGRADES := {"sails": "Better sails (+10% speed)", "hull": "Stronger hull (+30 strength)", "rudder": "Better rudder (+15% turning)"}
 const DEFAULTS := {
-	"gold": 0, "ship": "brig", "owned": ["brig"], "theme": "ivory", "themes_owned": ["ivory"],
+	"gold": 0, "ship": "brig", "ship_model": "galleon_16c", "swap_mode": true,
+	"owned": ["brig"], "theme": "ivory", "themes_owned": ["ivory"],
 	"upgrades": {"sails": 0, "hull": 0, "rudder": 0},
 	"found": {}, "looted": {}, "relics": [], "maps": [], "coins": {}, "summits": {}, "trail": [],
 	"mission": {}, "flotsam": {}, "notes": [], "wildlife": {}, "waypoint": [],

@@ -3,6 +3,7 @@ render_mode cull_disabled, ambient_light_disabled, specular_schlick_ggx;
 
 uniform vec4 waves[6];
 uniform vec4 islands[8]; // xy = island center xz, z = radius, w = 1 if active
+uniform vec4 ship_hull = vec4(0.0); // x = half_beam, y = bow_len, z = stern_len, w = 1 if active
 uniform float wave_time = 0.0;
 uniform float storm = 0.0;
 uniform float flash = 0.0;
@@ -48,6 +49,20 @@ void vertex() {
 
 void fragment() {
 	vec2 uv = world_pos.xz;
+	// Keep the ship's watertight interior (Lower Gun Deck & Cargo Hold) bone-dry!
+	if (ship_hull.w > 0.5) {
+		vec2 srel = uv - ship.xy;
+		vec2 sf = vec2(-sin(ship.z), -cos(ship.z));
+		float salong = dot(srel, sf);
+		float sside = abs(dot(srel, vec2(-sf.y, sf.x)));
+		if (salong > -ship_hull.z && salong < ship_hull.y) {
+			float u = clamp((ship_hull.y - salong) / max(ship_hull.y + ship_hull.z, 0.1), 0.0, 1.0);
+			float taper = u < 0.42 ? pow(u / 0.42, 0.58) : mix(1.0, 0.62, pow((u - 0.42) / 0.58, 1.5));
+			if (sside < ship_hull.x * taper) {
+				discard;
+			}
+		}
+	}
 	// Ripples run with the wind, the whole surface slides with the current
 	vec2 run = blow;
 	vec2 drift = uv - flow;

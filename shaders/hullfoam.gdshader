@@ -3,6 +3,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never;
 
 uniform vec4 waves[6];
+uniform vec4 ship_hull = vec4(0.0);
 uniform float wave_time = 0.0;
 uniform float strength = 0.5;
 uniform float light = 1.0;
@@ -33,6 +34,19 @@ void vertex() {
 }
 
 void fragment() {
+	if (ship_hull.w > 0.5) {
+		vec2 srel = at - ship.xy;
+		vec2 sf = vec2(-sin(ship.z), -cos(ship.z));
+		float salong = dot(srel, sf);
+		float sside = abs(dot(srel, vec2(-sf.y, sf.x)));
+		if (salong > -ship_hull.z && salong < ship_hull.y) {
+			float u = clamp((ship_hull.y - salong) / max(ship_hull.y + ship_hull.z, 0.1), 0.0, 1.0);
+			float taper = u < 0.42 ? pow(u / 0.42, 0.58) : mix(1.0, 0.62, pow((u - 0.42) / 0.58, 1.5));
+			if (sside < ship_hull.x * taper) {
+				discard;
+			}
+		}
+	}
 	float n = noise(at * 1.7 + wave_time * 0.9) * 0.6 + noise(at * 4.3 - wave_time * 1.4) * 0.4;
 	// Dense against the planks, breaking up further out
 	float edge = 1.0 - UV.x;

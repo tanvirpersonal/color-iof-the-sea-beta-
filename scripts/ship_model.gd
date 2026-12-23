@@ -1,18 +1,69 @@
 class_name ShipModel
-# Loads the Blender-built pirate ship (res://models/pirate_ship.glb), applies procedural wood & PBR
-# materials, ship class/theme customization, animated sails, flag, bow/stern lamps, and dropping anchor.
+# Manages interchangeable 3D ship models:
+#   - "galleon_16c": Hero 16th-Century Pirate Galleon (pirate_ship_16c.glb) with full PBR textures,
+#                    walkable multi-decks + Captain's Great Cabin, blend-shape furling/gusting sails,
+#                    waving flags, animated helm/rudder/capstan/anchors/doors/chest, and socket lamps.
+#   - "classic":     Original 18th-Century Pirate Brigantine (pirate_ship.glb) with procedural shaders.
 
-# z, half width, rail height, keel height (shared with tools/make_ship.py and wake.gd)
 const STATIONS := [
 	[-9.0, 0.05, 3.1, 1.0], [-7.5, 1.3, 2.75, -0.5], [-5.5, 2.3, 2.35, -1.2], [-2.5, 2.75, 1.95, -1.4],
 	[1.0, 2.8, 1.95, -1.4], [4.0, 2.65, 2.5, -1.2], [6.0, 2.4, 3.2, -0.6], [7.0, 2.1, 3.6, 0.2]]
 const MASTS := [[-3.6, 15.5, 7.4], [1.8, 18.0, 8.4], [6.3, 12.5, 4.6]]
 const TIERS := [[0.55, 1.0, 0.22], [0.77, 0.76, 0.17], [0.96, 0.54, 0.14]]
-const SHIP_SCENE := preload("res://models/pirate_ship.glb")
+
+const CLASSIC_SCENE := preload("res://models/pirate_ship.glb")
+const GALLEON_16C_SCENE := preload("res://models/pirate_ship_16c.glb")
 const ANCHOR_SCENE := preload("res://models/anchor_prop.glb")
 const WOOD := preload("res://shaders/wood.gdshader")
 const SAIL := preload("res://shaders/sail.gdshader")
 const FLAG := preload("res://shaders/flag.gdshader")
+
+const MODELS := {
+	"galleon_16c": {
+		"name": "16th-Century Galleon",
+		"desc": "Hero multi-deck galleon with dragon figurehead, Captain's Cabin & blend-shape sails",
+		"base_scale": 1.0,
+		"bow_probe": 12.0,
+		"stern_probe": 11.5,
+		"beam_probe": 4.1,
+		"waterline_offset": 0.15,
+		"cam_height": 6.4,
+		"cam_dist": 42.0,
+		"spy_fwd": 29.0,
+		"spy_up": 9.2,
+		"wake_bow": 13.8,
+		"wake_stern": 12.6,
+		"wake_half_width": 4.35,
+	},
+	"classic": {
+		"name": "Classic Pirate Brigantine",
+		"desc": "Sleek 18th-century brigantine with procedural timber planks & billowed canvas",
+		"base_scale": 1.35,
+		"bow_probe": 6.0,
+		"stern_probe": 6.0,
+		"beam_probe": 2.5,
+		"waterline_offset": -0.3,
+		"cam_height": 4.0,
+		"cam_dist": 34.0,
+		"spy_fwd": 24.0,
+		"spy_up": 7.4,
+		"wake_bow": 8.5,
+		"wake_stern": 6.8,
+		"wake_half_width": 2.75,
+	},
+}
+
+const CLASSIC_STATIONS_USE := {
+	"helm": Vector2(0, 5.2), "sails": Vector2(1.2, 1.8), "anchor": Vector2(0, -5.6),
+	"chart": Vector2(-1.3, -0.4), "gangway": Vector2(2.0, -2.6)}
+
+const GALLEON_STATIONS_USE := {
+	"helm": Vector2(0.0, 5.95), "sails": Vector2(1.35, -0.8), "anchor": Vector2(0.0, -9.55),
+	"chart": Vector2(0.0, 7.55), "gangway": Vector2(3.1, -1.8),
+	"bell": Vector2(0.0, -8.45), "cabin_chest": Vector2(1.75, 10.25)}
+
+# Kept for any legacy callers referencing ShipModel.STATIONS_USE
+const STATIONS_USE := CLASSIC_STATIONS_USE
 
 const THEMES := {
 	"ivory": {
@@ -43,20 +94,32 @@ const THEMES := {
 }
 
 var root: Node3D
+var holder: Node3D
+var model_id := "galleon_16c"
 var sails: Array[Node3D] = []
 var cloth: Array[ShaderMaterial] = []
 var lamps: Array[OmniLight3D] = []
 var jib_sail: MeshInstance3D
 var _jib_mat: StandardMaterial3D
-var yards: Array[Node3D] = []  # turn with the wind
+var yards: Array[Node3D] = []
 var wheel: Node3D
 var anchor_rig: Node3D
 var anchor_chain: MeshInstance3D
 
-# Where the captain stands to use things (ship coordinates, x and z)
-const STATIONS_USE := {
-	"helm": Vector2(0, 5.2), "sails": Vector2(1.2, 1.8), "anchor": Vector2(0, -5.6),
-	"chart": Vector2(-1.3, -0.4), "gangway": Vector2(2.0, -2.6)}
+# 16C Galleon live interactive nodes
+var _g16_sails: Array[MeshInstance3D] = []
+var _g16_flags: Array[MeshInstance3D] = []
+var _g16_sail_mats: Array[StandardMaterial3D] = []
+var _g16_rudder: Node3D
+var _g16_capstan: Node3D
+var _g16_anchors: Array[Node3D] = []
+var _g16_anchor_bases: Array[Vector3] = []
+var _g16_chains: Array[MeshInstance3D] = []
+var _g16_door_l: Node3D
+var _g16_door_r: Node3D
+var _g16_chest_lid: Node3D
+var _g16_door_open := 0.0
+var _g16_chest_open := 0.0
 
 var _hull := _wood(Color(0.28, 0.15, 0.068), 0.24, 1, true)
 var _timber := _wood(Color(0.22, 0.12, 0.055), 0.28, 1)
@@ -71,8 +134,208 @@ var _red := _pbr(Color(0.48, 0.075, 0.05), 0.68, 0.0)
 var _dark := _pbr(Color(0.02, 0.018, 0.016), 0.94, 0.0)
 var _glow := _pbr(Color(1.0, 0.64, 0.24), 0.35, 0.0)
 
-func build(parent: Node3D) -> void:
+func spec() -> Dictionary:
+	return MODELS.get(model_id, MODELS["galleon_16c"])
+
+func stations_use() -> Dictionary:
+	return GALLEON_STATIONS_USE if model_id == "galleon_16c" else CLASSIC_STATIONS_USE
+
+func station_pos(station: String) -> Vector3:
+	var table := stations_use()
+	var p: Vector2 = table.get(station, Vector2.ZERO)
+	if model_id == "galleon_16c":
+		var hint_y := 5.55 if station == "helm" else (4.85 if station in ["anchor", "bell"] else (3.05 if station in ["chart", "cabin_chest"] else 2.95))
+		return Vector3(p.x, deck_height(p.x, p.y, hint_y), p.y)
+	return Vector3(p.x, deck_height(p.x, p.y, 2.5), p.y)
+
+func deck_zone_name(pos: Vector3) -> String:
+	if model_id != "galleon_16c":
+		return "Quarterdeck" if pos.y > 3.5 else "Main Deck"
+	if pos.y < -0.6:
+		return "Cargo Hold"
+	if pos.y < 1.85:
+		return "Lower Gun Deck"
+	if pos.y >= 6.3:
+		return "Poop Deck"
+	if pos.y >= 4.95 and pos.z >= 3.8:
+		return "Quarterdeck (Helm)"
+	if pos.y >= 4.2 and pos.z <= -7.0:
+		return "Forecastle"
+	if pos.z >= 4.2 and pos.y < 4.45:
+		return "Captain's Great Cabin"
+	return "Main Weather Deck"
+
+func hull_cutout_uniform(scale_x: float) -> Vector4:
+	if model_id == "galleon_16c":
+		return Vector4(3.85 * scale_x, 12.6 * scale_x, 12.0 * scale_x, 1.0)
+	return Vector4(2.15 * scale_x, 7.6 * scale_x, 6.2 * scale_x, 1.0)
+
+func build(parent: Node3D, which := "galleon_16c") -> void:
 	root = parent
+	model_id = which if MODELS.has(which) else "galleon_16c"
+	_clear_holder()
+	holder = Node3D.new()
+	holder.name = "ShipVisualHolder"
+	root.add_child(holder)
+	if model_id == "galleon_16c":
+		_build_galleon_16c()
+	else:
+		_build_classic()
+
+func _clear_holder() -> void:
+	if is_instance_valid(holder):
+		holder.get_parent().remove_child(holder)
+		holder.free()
+	holder = null
+	sails.clear()
+	cloth.clear()
+	lamps.clear()
+	yards.clear()
+	jib_sail = null
+	_jib_mat = null
+	wheel = null
+	anchor_rig = null
+	anchor_chain = null
+	_g16_sails.clear()
+	_g16_flags.clear()
+	_g16_sail_mats.clear()
+	_g16_rudder = null
+	_g16_capstan = null
+	_g16_anchors.clear()
+	_g16_anchor_bases.clear()
+	_g16_chains.clear()
+	_g16_door_l = null
+	_g16_door_r = null
+	_g16_chest_lid = null
+
+# ---------------- 16TH-CENTURY PIRATE GALLEON ----------------
+
+func _sanitize_g16_materials(root_node: Node) -> void:
+	# GL Compatibility produces NaN flat-grey patches on close-up surfaces with degenerate glTF tangent bases.
+	# High-res albedo & ORM textures already preserve all plank seams, ironwork, and fabric grain cleanly.
+	var cache := {}
+	for node in root_node.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for s in mi.mesh.get_surface_count():
+			var mat := mi.get_active_material(s)
+			if mat is StandardMaterial3D and mat.normal_enabled:
+				if not cache.has(mat):
+					var dup := mat.duplicate() as StandardMaterial3D
+					dup.normal_enabled = false
+					cache[mat] = dup
+				mi.set_surface_override_material(s, cache[mat])
+
+func _build_galleon_16c() -> void:
+	var scene := GALLEON_16C_SCENE.instantiate() as Node3D
+	# Rotate 180° around Y so Blender -Y Bow faces Godot -Z Forward!
+	scene.rotation.y = PI
+	holder.add_child(scene)
+	_sanitize_g16_materials(scene)
+
+	# Stop any embedded demo AnimationPlayer so live gameplay drives all parts
+	for ap in scene.find_children("*", "AnimationPlayer", true, false):
+		(ap as AnimationPlayer).stop()
+
+	# Hide any stray collision proxy if present
+	for n in scene.find_children("UCX_*", "Node3D", true, false):
+		(n as Node3D).visible = false
+
+	# Interactive helm wheel (Godot glTF maps INT_Helm_Wheel -> INT_Helm VehicleWheel3D)
+	wheel = scene.find_child("INT_Helm", true, false) as Node3D
+	if wheel == null:
+		wheel = scene.find_child("INT_Helm_Wheel", true, false) as Node3D
+	_g16_rudder = scene.find_child("INT_Rudder", true, false) as Node3D
+	_g16_capstan = scene.find_child("INT_Capstan", true, false) as Node3D
+	_g16_door_l = scene.find_child("INT_Door_Cabin_L", true, false) as Node3D
+	_g16_door_r = scene.find_child("INT_Door_Cabin_R", true, false) as Node3D
+	_g16_chest_lid = scene.find_child("INT_Chest_Captain_Lid", true, false) as Node3D
+
+	# Collect yards (parent of sails), blend-shape sails, and blend-shape flags
+	for node in scene.find_children("INT_Yard_*", "Node3D", true, false):
+		yards.append(node as Node3D)
+	for node in scene.find_children("INT_Sail_*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		_g16_sails.append(mi)
+		if mi.mesh:
+			for s in mi.mesh.get_surface_count():
+				var base_mat := mi.get_active_material(s)
+				if base_mat is StandardMaterial3D:
+					var dup := base_mat.duplicate() as StandardMaterial3D
+					dup.cull_mode = BaseMaterial3D.CULL_DISABLED
+					dup.backlight_enabled = true
+					dup.backlight = Color(0.32, 0.28, 0.22)
+					mi.set_surface_override_material(s, dup)
+					_g16_sail_mats.append(dup)
+	for node in scene.find_children("INT_Flag_*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		_g16_flags.append(mi)
+		if mi.mesh:
+			for s in mi.mesh.get_surface_count():
+				var base_mat := mi.get_active_material(s)
+				if base_mat is StandardMaterial3D:
+					var dup := base_mat.duplicate() as StandardMaterial3D
+					dup.cull_mode = BaseMaterial3D.CULL_DISABLED
+					mi.set_surface_override_material(s, dup)
+
+	# Port & Starboard bow anchors + hanging iron chains
+	for aname in ["INT_Anchor_Port", "INT_Anchor_Stbd"]:
+		var anc := scene.find_child(aname, true, false) as Node3D
+		if anc:
+			_g16_anchors.append(anc)
+			_g16_anchor_bases.append(anc.position)
+			var chain := MeshInstance3D.new()
+			var cyl := CylinderMesh.new()
+			cyl.top_radius = 0.055
+			cyl.bottom_radius = 0.055
+			cyl.height = 1.0
+			cyl.radial_segments = 6
+			chain.mesh = cyl
+			chain.material_override = _iron
+			chain.visible = false
+			anc.get_parent().add_child(chain)
+			_g16_chains.append(chain)
+
+	# Attach warm glowing lights directly at ALL exterior & interior lantern sockets!
+	# [socket_name, range, weight, always_lit_interior]
+	var light_specs := [
+		["SOCKET_Light_Stern_Center", 20.0, 1.0, false],
+		["SOCKET_Light_Stern_Port", 15.0, 0.75, false],
+		["SOCKET_Light_Stern_Stbd", 15.0, 0.75, false],
+		["SOCKET_Light_Cabin_Chandelier", 14.0, 1.15, true],
+		["SOCKET_Light_Cabin_Table", 9.0, 0.75, true],
+		["SOCKET_Light_GunDeck_Fore", 14.0, 1.10, true],
+		["SOCKET_Light_GunDeck_Mid", 14.0, 1.15, true],
+		["SOCKET_Light_GunDeck_Aft", 14.0, 1.05, true],
+		["SOCKET_Light_Hold_Fore", 13.0, 1.05, true],
+		["SOCKET_Light_Hold_Aft", 13.0, 1.05, true],
+	]
+	for spec_l in light_specs:
+		var sock := scene.find_child(spec_l[0], true, false) as Node3D
+		var lamp := OmniLight3D.new()
+		lamp.light_color = Color(1.0, 0.70, 0.34)
+		lamp.omni_range = float(spec_l[1])
+		lamp.set_meta("weight", float(spec_l[2]))
+		lamp.set_meta("interior", bool(spec_l[3]))
+		if sock:
+			sock.add_child(lamp)
+		else:
+			lamp.position = Vector3(0, 8.8, 13.8)
+			holder.add_child(lamp)
+		lamps.append(lamp)
+	# Warm forecastle bow lantern for balanced night illumination
+	var bow_lamp := OmniLight3D.new()
+	bow_lamp.position = Vector3(0.0, 6.2, -10.8)
+	bow_lamp.light_color = Color(1.0, 0.68, 0.30)
+	bow_lamp.omni_range = 16.0
+	bow_lamp.set_meta("weight", 0.7)
+	holder.add_child(bow_lamp)
+	lamps.append(bow_lamp)
+
+# ---------------- CLASSIC 18TH-CENTURY BRIGANTINE ----------------
+
+func _build_classic() -> void:
 	_glow.emission_enabled = true
 	_glow.emission = Color(1.0, 0.58, 0.18)
 	_glow.emission_energy_multiplier = 1.8
@@ -83,8 +346,8 @@ func build(parent: Node3D) -> void:
 		"paper": _paper, "red": _red, "dark": _dark, "glow": _glow,
 	}
 
-	var scene: Node3D = SHIP_SCENE.instantiate()
-	root.add_child(scene)
+	var scene: Node3D = CLASSIC_SCENE.instantiate()
+	holder.add_child(scene)
 	_apply_materials(scene, palette)
 
 	var found_wheel := scene.find_child("Wheel", true, false) as Node3D
@@ -92,7 +355,7 @@ func build(parent: Node3D) -> void:
 		wheel = found_wheel
 	else:
 		wheel = Node3D.new()
-		root.add_child(wheel)
+		holder.add_child(wheel)
 
 	_build_sails(scene)
 	_build_fore_and_aft_sails()
@@ -100,16 +363,33 @@ func build(parent: Node3D) -> void:
 	_build_lamps()
 	_build_anchor()
 
+# ---------------- SHARED ANIMATION & THEME API ----------------
+
 func apply_style(ship_id: String, theme_id: String) -> void:
 	var theme: Dictionary = THEMES.get(theme_id, THEMES["ivory"])
 	var sail_col: Color = theme.sail
 	var hull_col: Color = theme.hull
 	var trim_col: Color = theme.trim
 	var lamp_col: Color = theme.lamp
-	# Subtle ship-class character so Sloop, Brigantine, and Galleon read distinctly
 	if ship_id == "sloop":
 		sail_col = sail_col.lightened(0.06)
-	elif ship_id == "galleon":
+
+	for lamp in lamps:
+		lamp.light_color = lamp_col
+
+	if model_id == "galleon_16c":
+		# Preserve crisp woven canvas PBR texture while tinting cleanly for Crimson/Royal/Emerald/Phantom themes!
+		var tint := Color.WHITE if theme_id == "ivory" else sail_col.lightened(0.18)
+		for smat in _g16_sail_mats:
+			smat.albedo_color = tint
+			smat.backlight = tint * 0.34
+		# Sloop hides upper topgallant for a sleeker profile
+		for s_mi in _g16_sails:
+			if s_mi.name.contains("Topgallant"):
+				s_mi.visible = ship_id != "sloop"
+		return
+
+	if ship_id == "galleon":
 		_gold.albedo_color = Color(0.95, 0.74, 0.28)
 		_gold.roughness = 0.22
 	else:
@@ -125,16 +405,90 @@ func apply_style(ship_id: String, theme_id: String) -> void:
 	if _jib_mat:
 		_jib_mat.albedo_color = sail_col
 		_jib_mat.backlight = sail_col * 0.36
-	for lamp in lamps:
-		lamp.light_color = lamp_col
-	# Sloop keeps topgallant sails tucked for a sleeker silhouette; Brig/Galleon fly all tiers
 	for i in sails.size():
 		sails[i].visible = not (ship_id == "sloop" and i % 3 == 2)
+
+func animate_sailing(delta: float, time: float, sail_amt: float, rudder: float, wind_off: float, anchor_drop: float, player_local := Vector3.INF) -> void:
+	var dark_glow := maxf(Nature.night(), maxf(Nature.dusk() * 0.75, Waves.storm))
+	var flicker := 1.0 + sin(time * 7.4) * 0.05
+	var ext_energy := lerpf(0.30, 2.5, dark_glow) * flicker
+	var int_energy := lerpf(1.05, 2.05, dark_glow) * flicker
+	for lamp in lamps:
+		var w := float(lamp.get_meta("weight")) if lamp.has_meta("weight") else 1.0
+		var is_int := bool(lamp.get_meta("interior")) if lamp.has_meta("interior") else false
+		lamp.light_energy = (int_energy if is_int else ext_energy) * w
+
+	if model_id == "galleon_16c":
+		if wheel:
+			wheel.rotation.z = -rudder * 3.2
+		if _g16_rudder:
+			_g16_rudder.rotation.y = rudder * 0.52
+		if _g16_capstan and anchor_drop > 0.01 and anchor_drop < 0.99:
+			_g16_capstan.rotation.y += delta * 2.4
+		# Swing yardarms with the wind
+		var target_brace := clampf(wind_off * 0.45, -0.52, 0.52)
+		for yard in yards:
+			if yard.name.contains("Mizzen"):
+				yard.rotation.y = lerp_angle(yard.rotation.y, target_brace * 0.35, 1.0 - exp(-1.5 * delta))
+			else:
+				yard.rotation.y = lerp_angle(yard.rotation.y, target_brace, 1.0 - exp(-1.5 * delta))
+		# Drive real Blender shape keys on all 7 sails ("Furled" and "Wind_Gust")!
+		for i in _g16_sails.size():
+			var s_mi: MeshInstance3D = _g16_sails[i]
+			var idx_furl := s_mi.find_blend_shape_by_name("Furled")
+			var idx_gust := s_mi.find_blend_shape_by_name("Wind_Gust")
+			if idx_furl >= 0:
+				s_mi.set_blend_shape_value(idx_furl, clampf(1.0 - sail_amt, 0.0, 1.0))
+			if idx_gust >= 0:
+				var gust := sail_amt * Nature.wind_power * (0.55 + 0.45 * sin(time * 2.4 + i * 0.9))
+				s_mi.set_blend_shape_value(idx_gust, clampf(gust, 0.0, 1.0))
+		# Drive real Blender shape keys on all 4 flags ("Wind_Wave")!
+		for i in _g16_flags.size():
+			var f_mi: MeshInstance3D = _g16_flags[i]
+			var idx_wave := f_mi.find_blend_shape_by_name("Wind_Wave")
+			if idx_wave >= 0:
+				var wv := 0.35 + 0.65 * (0.5 + 0.5 * sin(time * (4.0 + Nature.wind_power * 6.0) + i * 1.3))
+				f_mi.set_blend_shape_value(idx_wave, clampf(wv, 0.0, 1.0))
+		# Drop/weigh port & starboard bow anchors with chains
+		var depth := lerpf(0.0, 10.5, clampf(anchor_drop, 0.0, 1.0))
+		for i in _g16_anchors.size():
+			var anc := _g16_anchors[i]
+			var base := _g16_anchor_bases[i]
+			anc.position = Vector3(base.x, base.y - depth, base.z)
+			var ch := _g16_chains[i]
+			ch.visible = depth > 0.15
+			ch.scale.y = maxf(depth, 0.05)
+			ch.position = Vector3(base.x, base.y - depth * 0.5, base.z)
+		# Auto-swing Captain's Great Cabin doors when the captain walks near the doorway!
+		var near_door := player_local != Vector3.INF and Vector2(player_local.x, player_local.z - 4.2).length() < 3.0 and player_local.y > 2.2 and player_local.y < 4.5
+		_g16_door_open = move_toward(_g16_door_open, 1.0 if near_door else 0.0, delta * 2.6)
+		if _g16_door_l:
+			_g16_door_l.rotation.y = deg_to_rad(88.0 * _g16_door_open)
+		if _g16_door_r:
+			_g16_door_r.rotation.y = deg_to_rad(-88.0 * _g16_door_open)
+		# Auto-open Captain's Treasure Chest lid when standing near it in the cabin!
+		var near_chest := player_local != Vector3.INF and Vector2(player_local.x - 1.8, player_local.z - 10.2).length() < 2.4 and player_local.y < 4.5
+		_g16_chest_open = move_toward(_g16_chest_open, 1.0 if near_chest else 0.0, delta * 2.4)
+		if _g16_chest_lid:
+			_g16_chest_lid.rotation.x = deg_to_rad(-62.0 * _g16_chest_open)
+		return
+
+	# Classic brigantine animation
+	if wheel:
+		wheel.rotation.z = rudder * 2.5
+	for s in sails:
+		s.scale.y = lerpf(0.1, 1.0, sail_amt)
+	if jib_sail:
+		jib_sail.visible = sail_amt > 0.3
+	set_anchor_drop(anchor_drop)
+	for yard in yards:
+		yard.rotation.y = lerp_angle(yard.rotation.y, clampf(wind_off * 0.5, -0.6, 0.6), 1.0 - exp(-1.5 * delta))
+	for mat in cloth:
+		mat.set_shader_parameter("wind", Nature.wind_power * 1.4)
 
 func set_anchor_drop(drop: float) -> void:
 	if not anchor_rig:
 		return
-	# drop: 0 = stowed at starboard cathead, 1 = lowered deep into the waves
 	var depth := lerpf(0.0, 9.0, clampf(drop, 0.0, 1.0))
 	anchor_rig.position = Vector3(2.25, 2.35 - depth, -6.35)
 	anchor_rig.rotation = Vector3(0.0, 0.35, lerpf(-0.42, 0.0, clampf(drop * 2.5, 0.0, 1.0)))
@@ -143,10 +497,12 @@ func set_anchor_drop(drop: float) -> void:
 		anchor_chain.scale.y = maxf(depth, 0.05)
 		anchor_chain.position = Vector3(2.25, 2.35 - depth * 0.5, -6.35)
 
+# ---------------- CLASSIC BUILD HELPERS ----------------
+
 func _build_anchor() -> void:
 	anchor_rig = ANCHOR_SCENE.instantiate() as Node3D
 	anchor_rig.scale = Vector3.ONE * 0.72
-	root.add_child(anchor_rig)
+	holder.add_child(anchor_rig)
 	anchor_chain = MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 0.045
@@ -155,7 +511,7 @@ func _build_anchor() -> void:
 	cyl.radial_segments = 6
 	anchor_chain.mesh = cyl
 	anchor_chain.material_override = _iron
-	root.add_child(anchor_chain)
+	holder.add_child(anchor_chain)
 	set_anchor_drop(0.0)
 
 func _apply_materials(node: Node, palette: Dictionary) -> void:
@@ -186,7 +542,6 @@ func _pbr(color: Color, rough: float, metal: float) -> StandardMaterial3D:
 	m.metallic = metal
 	return m
 
-# Attach animated square sails directly under the 9 sculpted Blender yardarms (Yard_0..Yard_8)
 func _build_sails(scene: Node3D) -> void:
 	var idx := 0
 	for m in MASTS:
@@ -203,7 +558,7 @@ func _build_sails(scene: Node3D) -> void:
 			if yard == null:
 				yard = Node3D.new()
 				yard.position = Vector3(0, y, z + offsets[t_i])
-				root.add_child(yard)
+				holder.add_child(yard)
 			yards.append(yard)
 			_attach_square_sail(yard, w, h, w * 0.9)
 			idx += 1
@@ -238,7 +593,6 @@ func _attach_square_sail(yard: Node3D, width: float, height: float, foot_width: 
 	pivot.add_child(node)
 	sails.append(pivot)
 
-# Three layered bow staysails/jibs + the aft mizzen gaff spanker sail (toggled together via jib_sail.visible)
 func _build_fore_and_aft_sails() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -267,7 +621,6 @@ func _build_fore_and_aft_sails() -> void:
 						var u01 := float(i + 1) / j
 						_add_staysail_tri(st, a, b, c, v0, u00, v1, u11, v0, u01)
 
-	# Mizzen gaff spanker sail between gaff and boom
 	var boom_a := Vector3(0, 5.31, 6.45)
 	var boom_b := Vector3(0, 5.48, 9.25)
 	var gaff_a := Vector3(0, 7.30, 6.45)
@@ -297,7 +650,7 @@ func _build_fore_and_aft_sails() -> void:
 	_jib_mat.backlight_enabled = true
 	_jib_mat.backlight = Color(0.28, 0.25, 0.19)
 	node.material_override = _jib_mat
-	root.add_child(node)
+	holder.add_child(node)
 	jib_sail = node
 
 func _staysail_pt(a: Vector3, b: Vector3, c: Vector3, v: float, u: float) -> Vector3:
@@ -331,10 +684,9 @@ func _build_flag() -> void:
 	node.mesh = quad
 	node.material_override = mat
 	node.position = Vector3(0, 19.15, 2.66)
-	root.add_child(node)
+	holder.add_child(node)
 
 func _build_lamps() -> void:
-	# Three stern lanterns + a warm mid-deck & bowsprit lantern so night sailing glows richly
 	for pos in [
 		Vector3(-1.68, 5.25, 6.85),
 		Vector3(0.0, 5.45, 7.05),
@@ -345,8 +697,10 @@ func _build_lamps() -> void:
 		lamp.position = pos
 		lamp.light_color = Color(1.0, 0.64, 0.26)
 		lamp.omni_range = 14.0
-		root.add_child(lamp)
+		holder.add_child(lamp)
 		lamps.append(lamp)
+
+# ---------------- HULL ENVELOPE & MULTI-DECK WALKABILITY ----------------
 
 # Smooth hull shape at length position z: (half width, rail height, keel height)
 func _shape(z: float) -> Vector3:
@@ -361,8 +715,32 @@ func _shape(z: float) -> Vector3:
 	return Vector3(cubic_interpolate(b[1], c[1], a[1], d[1], t), cubic_interpolate(b[2], c[2], a[2], d[2], t),
 		cubic_interpolate(b[3], c[3], a[3], d[3], t))
 
-# Height of the deck under a point, or -INF outside the walkable area
-func deck_height(x: float, z: float) -> float:
+# Half-beam of the 16C Galleon hull at longitudinal z and height y (matches config.py!)
+func galleon_half_beam(z: float, y: float) -> float:
+	var z_f := -11.5 - 2.9 * pow(clampf((y + 2.75) / 8.6, 0.0, 1.25), 0.62)
+	var z_a := 13.0 + 0.14 * maxf(0.0, y - 0.45)
+	if z <= z_f or z >= z_a:
+		return 0.0
+	var u := clampf((z - z_f) / maxf(0.01, z_a - z_f), 0.0, 1.0)
+	var f_long: float
+	if u < 0.40:
+		var s := u / 0.40
+		f_long = pow(s, 0.56) * (1.0 + 0.12 * s * (1.0 - s))
+	else:
+		var s := (u - 0.40) / 0.60
+		var stern_ratio := 0.20 + 0.50 * smoothstep(-2.75, 1.25, y)
+		f_long = 1.0 - (1.0 - stern_ratio) * pow(s, 1.55)
+	var f_vert := 1.0
+	if y > 0.95:
+		var h_above := y - 0.95
+		var tumble := 0.036 + 0.014 * smoothstep(2.0, 13.0, z)
+		f_vert = maxf(0.60, 1.0 - tumble * pow(h_above, 1.15))
+	return 4.45 * f_long * f_vert
+
+# Height of the walkable deck under (x, z), aware of current vertical level cur_y for multi-tier decks
+func deck_height(x: float, z: float, cur_y := 2.95) -> float:
+	if model_id == "galleon_16c":
+		return _galleon_deck_height(x, z, cur_y)
 	var sh := _shape(z)
 	if z < -7.4 or z > 6.85 or absf(x) > sh.x * 0.88 - 0.14:
 		return -INF
@@ -377,3 +755,97 @@ func deck_height(x: float, z: float) -> float:
 	if x > -2.16 and x < -1.03 and z > 1.85 and z < 3.65:
 		return lerpf(floor_y, 4.12, (z - 1.85) / 1.8)
 	return floor_y
+
+func _galleon_deck_height(x: float, z: float, cur_y: float) -> float:
+	if z < -13.1 or z > 13.1:
+		return -INF
+	# Masts keep-out
+	for mast in [-8.8, -1.2, 6.7]:
+		if Vector2(x, z - mast).length() < 0.56:
+			return -INF
+
+	# --- LEVEL 1: CARGO HOLD (y = -2.15) & HOLD <-> GUN DECK LADDER/STAIR (z = -4.35..-2.85) ---
+	if cur_y < -0.55:
+		if absf(x) <= 0.62 and z >= -4.45 and z <= -2.75:
+			return lerpf(-2.15, 0.45, clampf((z + 4.35) / 1.50, 0.0, 1.0))
+		if z >= -9.2 and z <= 10.0:
+			var w_h := galleon_half_beam(z, -1.55) - 0.62
+			if absf(x) <= w_h:
+				return -2.15
+		return -INF
+
+	# --- LEVEL 2: LOWER GUN DECK (y = 0.45) ---
+	if cur_y < 1.85:
+		# Descend Hold ladder through GUN_HATCH cutout
+		if absf(x) <= 0.62 and z >= -4.45 and z <= -2.75:
+			return lerpf(-2.15, 0.45, clampf((z + 4.35) / 1.50, 0.0, 1.0))
+		# Ascend Companionway stairs to Main Deck (z = 0.95..3.05)
+		if absf(x) <= 0.72 and z >= 0.85 and z <= 3.15:
+			return lerpf(0.45, 2.95, clampf((z - 0.95) / 2.10, 0.0, 1.0))
+		if z >= -11.2 and z <= 11.4:
+			var w_g := galleon_half_beam(z, 0.75) - 1.05
+			if absf(x) <= w_g:
+				return 0.45
+		return -INF
+
+	# --- LEVEL 5: POOP DECK (y = 7.05) & QUARTER -> POOP STAIRCASE (z = 7.95..9.62) ---
+	if cur_y >= 5.25:
+		if z >= 9.6 and z <= 13.0:
+			var w_p := galleon_half_beam(z, 7.05) - 0.40
+			if absf(x) <= w_p:
+				return 7.05
+			return -INF
+		if absf(x) < 0.75 and z >= 7.95 and z < 9.6:
+			return lerpf(5.55, 7.05, (z - 7.95) / 1.65)
+
+	# --- LEVEL 4: QUARTERDECK (HELM, y = 5.55) ---
+	if cur_y >= 4.45 and z >= 4.2 and z < 9.6:
+		# Keep-out around the helm wheel pedestal & binnacle (at z = 5.05)
+		if absf(x) < 0.68 and z >= 4.55 and z <= 5.45:
+			return -INF
+		var w_q := galleon_half_beam(z, 5.55) - 0.35
+		if absf(x) <= w_q:
+			return 5.55
+		return -INF
+
+	# Twin Port & Starboard staircases connecting Main Deck (2.95) <-> Quarterdeck (5.55)
+	if absf(x) >= 1.95 and absf(x) <= 2.85 and z >= 1.55 and z <= 4.25:
+		return lerpf(2.95, 5.55, clampf((z - 1.55) / 2.65, 0.0, 1.0))
+
+	# --- LEVEL 3B: CAPTAIN'S GREAT CABIN INTERIOR (y = 3.05, below Quarterdeck) ---
+	if cur_y < 4.45 and z >= 4.2 and z <= 12.2:
+		# Doorway bulkhead at z = 4.2..4.55 allows passing cleanly through center double doors (|x| < 1.15)
+		if z < 4.55 and absf(x) > 1.15:
+			return -INF
+		# Keep-out around the central Nautical Map Table (z = 7.85..9.85)
+		if absf(x) < 0.62 and z >= 7.85 and z <= 9.85:
+			return -INF
+		var w_c := galleon_half_beam(z, 3.05) - 0.65
+		if absf(x) <= w_c:
+			return 3.05
+		return -INF
+
+	# Main Deck -> Forecastle centerline staircase (z = -7.85..-5.65, |x| < 0.85)
+	if absf(x) < 0.85 and z >= -7.85 and z <= -5.65:
+		return lerpf(4.85, 2.95, (z + 7.85) / 2.20)
+
+	# --- LEVEL 4B: RAISED FORECASTLE DECK (bow, y = 4.85) ---
+	if z < -7.8:
+		# Keep-out around the Forecastle Capstan (at z = -10.85)
+		if Vector2(x, z + 10.85).length() < 0.88:
+			return -INF
+		var w_f := galleon_half_beam(z, 4.85) - 0.45
+		if absf(x) <= w_f:
+			return 4.85
+		return -INF
+
+	# --- LEVEL 3A: MAIN WEATHER DECK (waist, y = 2.95) & COMPANIONWAY DOWN TO GUN DECK ---
+	# Side guardrails of the companionway stairwell keep you from stepping off the sides
+	if cur_y > 2.2 and z >= 0.85 and z <= 2.85 and absf(x) > 0.72 and absf(x) < 0.98:
+		return -INF
+	if absf(x) <= 0.72 and z >= 0.85 and z <= 3.15:
+		return lerpf(0.45, 2.95, clampf((z - 0.95) / 2.10, 0.0, 1.0))
+	var w_m := galleon_half_beam(z, 2.95) - 0.58
+	if absf(x) <= w_m:
+		return 2.95
+	return -INF

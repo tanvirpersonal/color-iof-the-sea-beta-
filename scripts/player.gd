@@ -9,6 +9,7 @@ signal stepped(ashore: bool)
 
 var lantern_override := -1  # -1 = auto at dusk/night, 0 = force off, 1 = force on
 var sprinting := false
+var first_person := false
 
 var _rig: Node3D
 var _leg_l: Node3D
@@ -21,6 +22,7 @@ var _lantern_light: OmniLight3D
 var _walk := 0.0
 var _idle := 0.0
 var _step_accum := 0.0
+var _moving := false
 
 func _ready() -> void:
 	_rig = CAPTAIN_SCENE.instantiate() as Node3D
@@ -36,11 +38,17 @@ func _ready() -> void:
 	_lantern_light.light_color = Color(1.0, 0.72, 0.34)
 	_lantern_light.omni_range = 18.0
 	_lantern_light.light_energy = 0.0
-	_lantern_light.position = Vector3(0.0, -0.15, 0.0)
-	if _lantern_node:
-		_lantern_node.add_child(_lantern_light)
-	else:
-		add_child(_lantern_light)
+	_lantern_light.position = Vector3(-0.35, 1.25, -0.35)
+	# Keep light directly under player so hiding _rig in 1st-person Captain View still casts warm lantern light!
+	add_child(_lantern_light)
+
+func set_first_person(enabled: bool) -> void:
+	first_person = enabled
+	if _rig:
+		_rig.visible = not enabled
+
+func head_bob() -> float:
+	return sin(_walk * 2.0) * 0.042 if _moving else sin(_idle * 1.8) * 0.008
 
 func toggle_lantern() -> bool:
 	var currently_on := is_lantern_on()
@@ -80,6 +88,7 @@ func update_visuals(delta: float, at_helm: bool, ashore: bool) -> void:
 # max_rise is the steepest slope that can be climbed.
 func walk(delta: float, direction: Vector3, height_at: Callable, max_rise: float, ashore := false) -> void:
 	var moving := direction.length() > 0.1
+	_moving = moving
 	var run_mult := 1.55 if (moving and sprinting and ashore) else 1.0
 	if moving:
 		var scale_factor := maxf(global_basis.get_scale().x, 0.1)

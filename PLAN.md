@@ -1,6 +1,6 @@
 # PLAN — Color of the Sea improvements
 
-**Progress: 48 of 48 done (100%)**
+**Progress: 51 of 51 done (100%)**
 
 | # | Task | File | Status |
 |---|---|---|---|
@@ -32,3 +32,6 @@
 | 46 | Warm mahogany-and-brass nautical UI, Captain's Log (`J`), optional Port Haven Voyages, Treasure Chart shop, context-aware HUD & ashore tracker | scripts/ui.gd, scripts/hud.gd, scripts/adventure.gd, scripts/touch.gd, scripts/icons.gd | Done |
 | 47 | Looping sea shanty ambience, synthesized ship bell, discovery fanfare, whale song, footsteps, audio menu & zero-leak exit cleanup | scripts/ambience.gd, scripts/quality.gd, scripts/weather.gd, scripts/ship_sounds.gd, scripts/mesh_kit.gd | Done |
 | 48 | 25/25 headless automated tests + 10-shot live GPU visual QA verification | (verified with Godot 4.8) | Done |
+| 49 | 16th-Century Pirate Galleon (`models/pirate_ship_16c.glb`) full PBR integration, multi-deck + Captain's Great Cabin walking, blend-shape sails/flags, animated rudder/capstan/anchors/doors/chest & dynamic wake | models/pirate_ship_16c.glb, scripts/ship_model.gd, ship.gd, wake.gd, main.gd | Done |
+| 50 | Live Ship Swap Mode (`V` menu, `B` instant toggle, Free-Swap Fleet Mode, Touch button) verified with 46 automated tests & 6 GPU screenshots | scripts/adventure.gd, game.gd, camera_rig.gd, hud.gd, touch.gd, icons.gd | Done |
+| 51 | Captain View (1st-Person `C` / Pause / `1ST` touch toggle) with full ship interior walking (Captain's Great Cabin, Lower Gun Deck, Cargo Hold staircases & furniture keep-outs), watertight hull/wake cutout, always-lit interior lanterns, deck zone HUD badge & close-range GL Compatibility material fix — verified with 81/81 tests & 7 GPU screenshots | scripts/camera_rig.gd, player.gd, main.gd, ship_model.gd, wake.gd, hud.gd, adventure.gd, icons.gd, touch.gd, shaders/water.gdshader, trail.gdshader, hullfoam.gdshader | Done |

@@ -1,6 +1,13 @@
-# Godot 4+ local cache
+# Godot 4+ local cache & extracted glTF textures
 .godot/
 *.tmp
+models/*_T_*.jpg
+models/*_T_*.jpg.import
+models/*_palm_*.png
+models/*_palm_*.png.import
+models/*_dry_frond_*.png
+models/*_dry_frond_*.png.import
+models/*.glb.import
 
 # Blender backups
 *.blend1
