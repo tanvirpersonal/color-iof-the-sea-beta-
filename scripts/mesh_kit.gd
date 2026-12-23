@@ -12,6 +12,9 @@ static func material(color: Color) -> StandardMaterial3D:
 		_materials[color] = m
 	return _materials[color]
 
+static func cleanup() -> void:
+	_materials.clear()
+
 static func add(parent: Node3D, mesh: Mesh, color: Color, pos: Vector3, rot := Vector3.ZERO) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.mesh = mesh

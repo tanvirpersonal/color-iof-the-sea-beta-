@@ -18,6 +18,8 @@ var _sun := DirectionalLight3D.new()
 var _ship := preload("res://scripts/ship.gd").new()
 var _wake := preload("res://scripts/wake.gd").new()
 var _islands := preload("res://scripts/islands.gd").new()
+var _wildlife := preload("res://scripts/wildlife.gd").new()
+var _flotsam := preload("res://scripts/flotsam.gd").new()
 var _camera := preload("res://scripts/camera_rig.gd").new()
 var _weather := preload("res://scripts/weather.gd").new()
 var _ui := preload("res://scripts/ui.gd").new()
@@ -37,6 +39,8 @@ func _ready() -> void:
 	add_child(_islands)
 	add_child(_ship)
 	add_child(_wake)
+	add_child(_wildlife)
+	add_child(_flotsam)
 	add_child(_camera)
 	add_child(_weather)
 	add_child(_ui)
@@ -52,11 +56,19 @@ func _ready() -> void:
 	add_child(_sounds)
 	_ship.body.add_child(_player)
 	_stand_at("helm")
-	add_child(_adventure)
-	_adventure.setup(self)
-	set_quality(Quality.load_level())
 	_ambience = preload("res://scripts/ambience.gd").new()
 	add_child(_ambience)
+	add_child(_adventure)
+	_adventure.setup(self)
+	_player.stepped.connect(_ambience.footstep)
+	_wildlife.whale_breached.connect(func(_pos): _ambience.whale_call())
+	_flotsam.collected.connect(_adventure.on_flotsam_collected)
+	_weather.thunder_clapped.connect(func(power): _camera.add_shake(power * 0.45))
+	set_quality(Quality.load_level())
+
+func _exit_tree() -> void:
+	PirateMap.cleanup()
+	MeshKit.cleanup()
 
 func set_quality(level: int) -> void:
 	quality = level
@@ -69,6 +81,7 @@ func set_quality(level: int) -> void:
 	_sun.directional_shadow_max_distance = maxf(preset.shadow, 1.0)
 	_weather.set_density(preset.particles)
 	_wake.set_density(preset.particles)
+	_wildlife.set_density(preset.particles)
 
 func _process(delta: float) -> void:
 	# The world holds still while a menu or the chart is open
@@ -85,16 +98,24 @@ func _process(delta: float) -> void:
 	_water_mat.set_shader_parameter("ship", _wake.ship_data)
 	_sounds.update(delta, _ship, _weather.storm)
 	_islands.update(_ship.position)
+	_islands.animate(delta, _time, _weather.storm, _adventure.game.data.looted)
+	_water_mat.set_shader_parameter("islands", _islands.nearest_water_islands(_ship.position))
+	var nearby_places := _adventure.nearby(1)
+	_wildlife.update(delta, _time, _ship, nearby_places, _weather.storm)
+	_flotsam.update(delta, _time, _ship, _islands, _adventure.game.data.flotsam)
 	var crash: float = 0.0 if paused else _islands.collide(_ship)
 	_adventure.update(delta, crash)
 	# Water follows the ship, snapped to the grid so waves do not shimmer
 	_water.position = Vector3(snappedf(_ship.position.x, CELL), 0, snappedf(_ship.position.z, CELL))
+	_camera.step(delta, _ship.speed / maxf(_ship.max_speed, 1.0))
 	_update_captain(delta)
+	_adventure.update_spyglass(delta)
 	_islands.set_wind(Nature.wind_power)
 	var close := 0.0
-	for data in _adventure.nearby(1):
+	for data in nearby_places:
 		close = maxf(close, clampf(1.0 - (data.pos.distance_to(_ship.position) - data.radius) / 150.0, 0.0, 1.0))
 	_ambience.update(delta, close, _weather.storm)
+
 func _stand_at(station: String) -> void:
 	var p: Vector2 = ShipModel.STATIONS_USE[station]
 	_player.position = Vector3(p.x, _ship.model.deck_height(p.x, p.y), p.y)
@@ -103,49 +124,62 @@ func _update_captain(delta: float) -> void:
 	var input := Vector2(Input.get_axis("turn_left", "turn_right"), Input.get_axis("sail_up", "sail_down"))
 	if _ui.is_open():
 		input = Vector2.ZERO
+	_player.sprinting = Input.is_key_pressed(KEY_SHIFT)
 	_ship.helm = Vector2.ZERO
 	if not _adventure.ashore:
 		# The captain stays man-sized however big the ship is
 		_player.scale = Vector3.ONE / _ship.body.scale.x
-	_camera.walking = _station != "helm"
+	_camera.walking = _station != "helm" or _adventure.ashore
 	var prompt := ""
 	_action = Callable()
 	if _adventure.ashore:
 		var direction := Vector3(input.x, 0, input.y).limit_length().rotated(Vector3.UP, _ship.heading + _camera.yaw())
-		_player.walk(delta, direction, _adventure.ground, 2.2)
-		var status: String = _adventure.explore(delta)
+		_player.walk(delta, direction, _adventure.ground, 2.2, true)
+		_player.update_visuals(delta, false, true)
+		_adventure.explore(delta)
 		var found_land: Array = _adventure.land_action()
 		if found_land:
 			prompt = found_land[0]
 			_action = found_land[1]
-		else:
-			prompt = status
-		_camera.follow(_player.position + Vector3(0, 1.5, 0), _ship.heading)
+		_camera.follow(_player.position + Vector3(0, 1.55, 0), _ship.heading)
 		_camera.keep_clear(_adventure.terrain)
 	elif _station == "helm":
 		_ship.helm = Vector2(-input.x, -input.y)
 		_player.rotation.y = 0.0
-		prompt = "A/D steer, W/S sails. E: let go of the wheel"
+		_player.update_visuals(delta, true, false)
+		prompt = "A/D steer, W/S sails  ·  E: leave wheel"
 		_action = func(): _station = ""
-		# Anchored by land: go ashore straight from the wheel
+		var near_flotsam := _flotsam.nearby_prompt(_ship)
 		var near: Dictionary = _adventure.can_land()
+		var ghost: Dictionary = _adventure.derelict_in_reach()
 		if near and _ship.anchored:
 			prompt = "E: go ashore on " + near.name
 			_action = _adventure.go_ashore
+		elif near_flotsam:
+			prompt = "E: haul floating salvage aboard"
+			_action = _flotsam.scoop.bind(near_flotsam.key)
+		elif ghost and _ship.speed < 3.0:
+			prompt = "E: board and search " + ghost.name
+			_action = _adventure.loot.bind(ghost)
 		elif near:
-			prompt = "X: drop anchor to explore " + near.name
+			prompt = "X: drop anchor to go ashore on " + near.name
 		_camera.follow(Vector3(_ship.position.x, 4.0, _ship.position.z), _ship.heading)
 	else:
 		var move := Vector3(input.x, 0, input.y).limit_length().rotated(Vector3.UP, _camera.yaw())
-		_player.walk(delta, move, _ship.model.deck_height, 2.0)
+		_player.walk(delta, move, _ship.model.deck_height, 2.0, false)
+		_player.update_visuals(delta, false, false)
 		var found := _near_station()
 		var ghost: Dictionary = _adventure.derelict_in_reach()
+		var near_flotsam := _flotsam.nearby_prompt(_ship)
 		if found == "" and ghost:
-			if _ship.speed < 2.0:
+			if _ship.speed < 3.0:
 				prompt = "E: board and search the ghost ship"
 				_action = _adventure.loot.bind(ghost)
 			else:
 				prompt = "A ghost ship! Slow down to search it"
+		elif found == "" and near_flotsam:
+			prompt = "E: haul floating salvage aboard"
+			_action = _flotsam.scoop.bind(near_flotsam.key)
 		elif found == "chart":
 			prompt = "E: look at the sea chart"
 			_action = _adventure.open_chart
@@ -155,7 +189,7 @@ func _update_captain(delta: float) -> void:
 				prompt = "E: go ashore on " + land.name
 				_action = _adventure.go_ashore
 			elif land:
-				prompt = "Drop anchor first, then go ashore"
+				prompt = "X: drop anchor first, then go ashore"
 			else:
 				prompt = "Gangway: anchor near an island to go ashore"
 		elif found == "helm":
@@ -169,12 +203,13 @@ func _update_captain(delta: float) -> void:
 		elif found == "anchor":
 			prompt = "E: raise anchor" if _ship.anchored else "E: drop anchor"
 			_action = _toggle_anchor
-		_camera.follow(_player.global_position + Vector3(0, 1.5, 0), _ship.heading)
+		_camera.follow(_player.global_position + Vector3(0, 1.55, 0), _ship.heading)
 	if _touch:
 		_touch.can_use = _action.is_valid()
 		_touch.menu_open = _ui.panel.visible
 		_touch.chart_open = _ui.chart.visible
-		prompt = prompt.replace("X: drop", "ANCHOR: drop").replace("A/D steer, W/S sails. E: let go", "Joystick: steer and sails. E: let go").replace("E: ", "USE: ")
+		_touch.ashore = _adventure.ashore
+		prompt = prompt.replace("X: drop", "ANCHOR: drop").replace("A/D steer, W/S sails  ·  E: leave", "Joystick: steer & sails  ·  USE: leave").replace("E: ", "USE: ")
 	_hud.set_prompt("" if _ui.is_open() else prompt, _action.is_valid())
 
 func _near_station() -> String:
@@ -189,6 +224,8 @@ func _toggle_anchor() -> void:
 	if _adventure.ashore:
 		return
 	_ship.anchored = not _ship.anchored
+	_ambience.bell()
+	_ui.say("Anchor dropped!" if _ship.anchored else "Anchor weighed — ready to sail!")
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event.is_pressed() or event.is_echo():
@@ -197,7 +234,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _press(key: int) -> void:
 	if key == KEY_ESCAPE:
-		if _ui.is_open():
+		if _camera.spyglass:
+			_camera.spyglass = false
+			_ambience.spyglass_click(false)
+		elif _ui.is_open():
 			_ui.close()
 		else:
 			_adventure.open_pause()
@@ -205,9 +245,25 @@ func _press(key: int) -> void:
 		if _ui.chart.visible:
 			_ui.close()
 		else:
-			_adventure.open_chart()
+			_camera.spyglass = false
+			_adventure.open_chart(true)
+	elif key == KEY_R and _ui.chart.visible:
+		_ui.recenter_chart()
+	elif key == KEY_J:
+		if _ui.panel.visible:
+			_ui.close()
+		else:
+			_camera.spyglass = false
+			_adventure.open_log(false)
 	elif _ui.is_open():
 		return
+	elif key == KEY_Q:
+		_camera.spyglass = not _camera.spyglass
+		_ambience.spyglass_click(_camera.spyglass)
+	elif key == KEY_L:
+		var is_on: bool = _player.toggle_lantern()
+		_ambience.spyglass_click(is_on)
+		_ui.say("Hand lantern lit" if is_on else "Hand lantern dimmed")
 	elif key == KEY_T:
 		Nature.clock = fposmod(Nature.clock + 0.25, 1.0)  # skip six hours
 	elif key == KEY_E and _action.is_valid():
@@ -217,7 +273,6 @@ func _press(key: int) -> void:
 	elif key == KEY_X:
 		_toggle_anchor()
 	elif key == KEY_0 and _touch:
-		# The SKY button steps through the weather choices
 		_weather.cycle()
 
 func _setup_input() -> void:
@@ -274,6 +329,7 @@ func _update_look(storm: float, flash: float) -> void:
 	_sky_mat.set_shader_parameter("bolt", _weather.bolt)
 	_sky_mat.set_shader_parameter("cloud_time", _time * (1.0 + storm * 3.0))
 	var wind := Nature.wind()
+	_wind_dir = Vector2(wind.x, wind.z).normalized()
 	# Accumulated here so that a change of wind or current never makes the water jump
 	var c := Nature.current(_ship.position) * _last_delta
 	_flow += Vector2(c.x, c.z)

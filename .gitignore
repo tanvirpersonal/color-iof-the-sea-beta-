@@ -1,0 +1,8 @@
+# Godot 4+ local cache
+.godot/
+*.tmp
+
+# Blender backups
+*.blend1
+*.blend2
+tools/*.import

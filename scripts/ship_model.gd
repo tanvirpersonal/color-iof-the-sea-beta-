@@ -1,6 +1,6 @@
 class_name ShipModel
-# Loads the Blender-built pirate ship (res://models/pirate_ship.glb), applies the game's
-# procedural wood & PBR materials, and attaches animated sails, flag and stern lamps.
+# Loads the Blender-built pirate ship (res://models/pirate_ship.glb), applies procedural wood & PBR
+# materials, ship class/theme customization, animated sails, flag, bow/stern lamps, and dropping anchor.
 
 # z, half width, rail height, keel height (shared with tools/make_ship.py and wake.gd)
 const STATIONS := [
@@ -9,17 +9,49 @@ const STATIONS := [
 const MASTS := [[-3.6, 15.5, 7.4], [1.8, 18.0, 8.4], [6.3, 12.5, 4.6]]
 const TIERS := [[0.55, 1.0, 0.22], [0.77, 0.76, 0.17], [0.96, 0.54, 0.14]]
 const SHIP_SCENE := preload("res://models/pirate_ship.glb")
+const ANCHOR_SCENE := preload("res://models/anchor_prop.glb")
 const WOOD := preload("res://shaders/wood.gdshader")
 const SAIL := preload("res://shaders/sail.gdshader")
 const FLAG := preload("res://shaders/flag.gdshader")
+
+const THEMES := {
+	"ivory": {
+		"name": "Weathered Ivory (Classic)", "price": 0,
+		"sail": Color(0.78, 0.70, 0.54), "hull": Color(0.28, 0.15, 0.068),
+		"trim": Color(0.48, 0.075, 0.05), "lamp": Color(1.0, 0.64, 0.24),
+	},
+	"crimson": {
+		"name": "Crimson Corsair", "price": 180,
+		"sail": Color(0.68, 0.18, 0.14), "hull": Color(0.18, 0.08, 0.05),
+		"trim": Color(0.65, 0.08, 0.05), "lamp": Color(1.0, 0.52, 0.18),
+	},
+	"royal": {
+		"name": "Royal Admiral", "price": 260,
+		"sail": Color(0.88, 0.87, 0.82), "hull": Color(0.10, 0.16, 0.26),
+		"trim": Color(0.14, 0.24, 0.44), "lamp": Color(1.0, 0.76, 0.36),
+	},
+	"emerald": {
+		"name": "Emerald Reef", "price": 240,
+		"sail": Color(0.82, 0.78, 0.62), "hull": Color(0.12, 0.24, 0.18),
+		"trim": Color(0.08, 0.36, 0.28), "lamp": Color(0.95, 0.78, 0.32),
+	},
+	"phantom": {
+		"name": "Midnight Phantom", "price": 420,
+		"sail": Color(0.42, 0.56, 0.58), "hull": Color(0.08, 0.09, 0.10),
+		"trim": Color(0.10, 0.32, 0.32), "lamp": Color(0.32, 0.95, 0.78),
+	},
+}
 
 var root: Node3D
 var sails: Array[Node3D] = []
 var cloth: Array[ShaderMaterial] = []
 var lamps: Array[OmniLight3D] = []
 var jib_sail: MeshInstance3D
+var _jib_mat: StandardMaterial3D
 var yards: Array[Node3D] = []  # turn with the wind
-var wheel: Node3D = Node3D.new()
+var wheel: Node3D
+var anchor_rig: Node3D
+var anchor_chain: MeshInstance3D
 
 # Where the captain stands to use things (ship coordinates, x and z)
 const STATIONS_USE := {
@@ -43,7 +75,7 @@ func build(parent: Node3D) -> void:
 	root = parent
 	_glow.emission_enabled = true
 	_glow.emission = Color(1.0, 0.58, 0.18)
-	_glow.emission_energy_multiplier = 1.6
+	_glow.emission_energy_multiplier = 1.8
 
 	var palette := {
 		"hull": _hull, "timber": _timber, "deck": _deck, "spar": _spar,
@@ -59,12 +91,72 @@ func build(parent: Node3D) -> void:
 	if found_wheel:
 		wheel = found_wheel
 	else:
+		wheel = Node3D.new()
 		root.add_child(wheel)
 
 	_build_sails(scene)
 	_build_fore_and_aft_sails()
 	_build_flag()
 	_build_lamps()
+	_build_anchor()
+
+func apply_style(ship_id: String, theme_id: String) -> void:
+	var theme: Dictionary = THEMES.get(theme_id, THEMES["ivory"])
+	var sail_col: Color = theme.sail
+	var hull_col: Color = theme.hull
+	var trim_col: Color = theme.trim
+	var lamp_col: Color = theme.lamp
+	# Subtle ship-class character so Sloop, Brigantine, and Galleon read distinctly
+	if ship_id == "sloop":
+		sail_col = sail_col.lightened(0.06)
+	elif ship_id == "galleon":
+		_gold.albedo_color = Color(0.95, 0.74, 0.28)
+		_gold.roughness = 0.22
+	else:
+		_gold.albedo_color = Color(0.85, 0.65, 0.26)
+		_gold.roughness = 0.28
+	_hull.set_shader_parameter("base", hull_col)
+	_red.albedo_color = trim_col
+	_glow.albedo_color = lamp_col
+	_glow.emission = lamp_col
+	for m in cloth:
+		if m.shader == SAIL:
+			m.set_shader_parameter("cloth", sail_col)
+	if _jib_mat:
+		_jib_mat.albedo_color = sail_col
+		_jib_mat.backlight = sail_col * 0.36
+	for lamp in lamps:
+		lamp.light_color = lamp_col
+	# Sloop keeps topgallant sails tucked for a sleeker silhouette; Brig/Galleon fly all tiers
+	for i in sails.size():
+		sails[i].visible = not (ship_id == "sloop" and i % 3 == 2)
+
+func set_anchor_drop(drop: float) -> void:
+	if not anchor_rig:
+		return
+	# drop: 0 = stowed at starboard cathead, 1 = lowered deep into the waves
+	var depth := lerpf(0.0, 9.0, clampf(drop, 0.0, 1.0))
+	anchor_rig.position = Vector3(2.25, 2.35 - depth, -6.35)
+	anchor_rig.rotation = Vector3(0.0, 0.35, lerpf(-0.42, 0.0, clampf(drop * 2.5, 0.0, 1.0)))
+	if anchor_chain:
+		anchor_chain.visible = depth > 0.15
+		anchor_chain.scale.y = maxf(depth, 0.05)
+		anchor_chain.position = Vector3(2.25, 2.35 - depth * 0.5, -6.35)
+
+func _build_anchor() -> void:
+	anchor_rig = ANCHOR_SCENE.instantiate() as Node3D
+	anchor_rig.scale = Vector3.ONE * 0.72
+	root.add_child(anchor_rig)
+	anchor_chain = MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.045
+	cyl.bottom_radius = 0.045
+	cyl.height = 1.0
+	cyl.radial_segments = 6
+	anchor_chain.mesh = cyl
+	anchor_chain.material_override = _iron
+	root.add_child(anchor_chain)
+	set_anchor_drop(0.0)
 
 func _apply_materials(node: Node, palette: Dictionary) -> void:
 	if node is MeshInstance3D and node.mesh:
@@ -198,13 +290,13 @@ func _build_fore_and_aft_sails() -> void:
 
 	var node := MeshInstance3D.new()
 	node.mesh = st.commit()
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.76, 0.68, 0.53)
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.roughness = 0.92
-	mat.backlight_enabled = true
-	mat.backlight = Color(0.28, 0.25, 0.19)
-	node.material_override = mat
+	_jib_mat = StandardMaterial3D.new()
+	_jib_mat.albedo_color = Color(0.76, 0.68, 0.53)
+	_jib_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_jib_mat.roughness = 0.92
+	_jib_mat.backlight_enabled = true
+	_jib_mat.backlight = Color(0.28, 0.25, 0.19)
+	node.material_override = _jib_mat
 	root.add_child(node)
 	jib_sail = node
 
@@ -242,11 +334,17 @@ func _build_flag() -> void:
 	root.add_child(node)
 
 func _build_lamps() -> void:
-	for pos in [Vector3(-1.68, 5.25, 6.85), Vector3(0.0, 5.45, 7.05), Vector3(1.68, 5.25, 6.85)]:
+	# Three stern lanterns + a warm mid-deck & bowsprit lantern so night sailing glows richly
+	for pos in [
+		Vector3(-1.68, 5.25, 6.85),
+		Vector3(0.0, 5.45, 7.05),
+		Vector3(1.68, 5.25, 6.85),
+		Vector3(0.0, 4.6, -5.8),
+	]:
 		var lamp := OmniLight3D.new()
 		lamp.position = pos
-		lamp.light_color = Color(1.0, 0.62, 0.25)
-		lamp.omni_range = 10.0
+		lamp.light_color = Color(1.0, 0.64, 0.26)
+		lamp.omni_range = 14.0
 		root.add_child(lamp)
 		lamps.append(lamp)
 

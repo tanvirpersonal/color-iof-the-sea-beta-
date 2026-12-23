@@ -33,10 +33,18 @@ void sky() {
 	vec3 col = mix(horizon_color, zenith_color, pow(up, 0.45));
 	vec3 l = normalize(light_dir);
 	float s = max(dot(EYEDIR, l), 0.0);
-	col += vec3(0.9, 0.32, 0.12) * dusk * pow(s, 4.0) * (1.0 - up) * (1.0 - storm);
-	col += vec3(0.55, 0.12, 0.25) * dusk * exp(-up * 7.0) * 0.35 * (1.0 - storm);
+	// Warm golden-hour atmospheric scattering around sun & horizon
+	col += vec3(0.95, 0.36, 0.14) * dusk * pow(s, 3.2) * (1.0 - up * 0.8) * (1.0 - storm);
+	col += vec3(0.55, 0.14, 0.28) * dusk * exp(-up * 6.5) * 0.42 * (1.0 - storm);
 
-	// Cloud layer: warped noise gives ragged edges, a second look towards the sun gives volume
+	// High-altitude windswept cirrus wisps for painterly sky depth
+	vec2 cuv = EYEDIR.xz / (up + 0.22) * 0.08 + cloud_time * vec2(0.0022, 0.0009);
+	float cirrus = texture(cloud_noise, cuv * vec2(1.4, 3.6)).r * texture(cloud_noise, cuv * 4.1 + 0.2).r;
+	float cirrus_m = smoothstep(0.32, 0.68, cirrus) * smoothstep(0.05, 0.35, up) * (1.0 - storm) * 0.35;
+	vec3 cirrus_col = mix(horizon_color * 1.2 + 0.08, vec3(1.0, 0.56, 0.34), dusk * 0.75) * mix(1.0, 0.15, night);
+	col = mix(col, cirrus_col, cirrus_m);
+
+	// Main cumulus cloud layer: warped noise gives ragged edges, a second look towards the sun gives volume
 	vec2 uv = EYEDIR.xz / (up + 0.12) * 0.12 + cloud_time * vec2(0.004, 0.0015);
 	vec2 warp = vec2(texture(cloud_noise, uv * 1.7).r, texture(cloud_noise, uv * 1.7 + 0.5).r) - 0.5;
 	uv += warp * 0.12;
@@ -59,21 +67,40 @@ void sky() {
 		float wave = texture(cloud_noise, vec2(EYEDIR.x * 0.9 + cloud_time * 0.003, 0.5)).r;
 		float curtain = exp(-pow((up - 0.2 - wave * 0.2) * 9.0, 2.0)) * smoothstep(0.1, -0.7, EYEDIR.z);
 		vec3 aurora = mix(vec3(0.02, 0.35, 0.22), vec3(0.2, 0.05, 0.35), smoothstep(0.2, 0.45, up)) * curtain * wave;
+
+		// Occasional shooting star across the clear upper sky
+		float slot = floor(cloud_time * 0.14);
+		float phase = fract(cloud_time * 0.14);
+		float active = step(0.86, phase) * step(0.45, hash(vec3(slot, 1.7, 3.3)));
+		if (active > 0.5 && up > 0.12) {
+			float mt = (phase - 0.86) / 0.14;
+			float az = hash(vec3(slot, 5.1, 2.0)) * 6.28318;
+			vec3 m_start = normalize(vec3(cos(az), 0.45 + hash(vec3(slot, 9.2, 1.1)) * 0.35, sin(az)));
+			vec3 m_dir = normalize(vec3(-sin(az) * 0.7, -0.45, cos(az) * 0.7));
+			vec3 head = normalize(m_start + m_dir * mt * 0.45);
+			vec3 tail = normalize(m_start + m_dir * max(mt - 0.12, 0.0) * 0.45);
+			vec3 ba = head - tail;
+			float proj = clamp(dot(EYEDIR - tail, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
+			float md = length(EYEDIR - (tail + ba * proj));
+			float streak = smoothstep(0.0045, 0.0, md) * proj * sin(mt * 3.14159);
+			col += vec3(0.85, 0.94, 1.0) * streak * 2.4 * night * clear;
+		}
+
 		col += (milky * 1.3 + starry * smoothstep(0.0, 0.08, up) + aurora) * night * clear;
 		// Moon with craters and halo
 		float disc = smoothstep(0.99935, 0.99950, s);
 		float crater = texture(cloud_noise, EYEDIR.xy * 14.0).r;
 		col += (vec3(0.95, 0.97, 1.0) * disc * (0.65 + crater * 0.7) * 1.6
-			+ vec3(0.25, 0.35, 0.55) * (pow(s, 300.0) * 0.5 + pow(s, 18.0) * 0.12)) * night * clear;
+			+ vec3(0.25, 0.35, 0.55) * (pow(s, 300.0) * 0.5 + pow(s, 18.0) * 0.14)) * night * clear;
 	}
-	col += vec3(1.0, 0.75, 0.45) * (smoothstep(0.9994, 0.9997, s) * 4.0 + pow(s, 50.0) * 0.35) * (1.0 - night) * clear;
+	col += vec3(1.0, 0.78, 0.48) * (smoothstep(0.9994, 0.9997, s) * 4.2 + pow(s, 45.0) * 0.42 + pow(s, 8.0) * 0.10) * (1.0 - night) * clear;
 
 	vec3 lit = mix(horizon_color * 1.25 + 0.08, horizon_color * 1.4 + 0.01, night);
-	lit = mix(lit, vec3(0.95, 0.42, 0.32), dusk * 0.6);
+	lit = mix(lit, vec3(0.98, 0.45, 0.30), dusk * 0.65);
 	vec3 cloud = mix(lit, horizon_color * 0.25, clamp(storm * 1.2 * n + storm * 0.3, 0.0, 1.0));
 	cloud += vec3(0.3, 0.4, 0.6) * pow(s, 30.0) * night * 0.5 * (1.0 - storm);
 	cloud *= 1.0 - shade * 0.42; // shaded undersides
-	cloud += horizon_color * pow(s, 8.0) * (1.0 - smoothstep(edge, edge + 0.3, n)) * 0.6 * (1.0 - storm); // bright rims near the sun
+	cloud += horizon_color * pow(s, 8.0) * (1.0 - smoothstep(edge, edge + 0.3, n)) * 0.68 * (1.0 - storm); // bright rims near the sun
 	col = mix(col, cloud, cover * mix(0.97, 0.75, night * (1.0 - storm)));
 
 	// Rainbow opposite the sun
@@ -82,7 +109,7 @@ void sky() {
 		float t = (acos(clamp(dot(EYEDIR, anti), -1.0, 1.0)) - 0.70) / 0.07;
 		if (t > 0.0 && t < 1.0) {
 			vec3 hue = clamp(abs(mod((1.0 - t) * 4.5 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
-			col += hue * sin(t * 3.14159) * 0.22 * rainbow * smoothstep(0.0, 0.08, up);
+			col += hue * sin(t * 3.14159) * 0.25 * rainbow * smoothstep(0.0, 0.08, up);
 		}
 	}
 

@@ -19,6 +19,12 @@ func _ready() -> void:
 		add_child(player)
 	_water.play()
 
+func _exit_tree() -> void:
+	for player in [_water, _creak, _canvas]:
+		if is_instance_valid(player):
+			player.stop()
+			player.stream = null
+
 func update(delta: float, ship: Node3D, storm: float) -> void:
 	var pace := clampf(ship.speed / 14.0, 0.0, 1.0)
 	_water.volume_db = linear_to_db(maxf(pace * 0.6, 0.0001))

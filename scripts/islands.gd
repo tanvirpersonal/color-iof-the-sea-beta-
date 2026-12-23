@@ -1,11 +1,19 @@
 extends Node3D
-# Infinite world: noise terrain islands, built near the ship and removed when far.
-# The same grid cell always gives the same island.
+# Infinite world: noise terrain islands, detailed Blender landmarks, swaying foliage,
+# coastal boulders, and bobbing eerie ghost ships.
 
 const CELL := 280.0
 const RANGE := 3
 const PALM := preload("res://models/palm.glb")
 const CHEST := preload("res://models/chest.glb")
+const BARREL := preload("res://models/barrel.glb")
+const BOULDER := preload("res://models/boulder.glb")
+const PORT_HAVEN := preload("res://models/port_haven.glb")
+const RUINS_TEMPLE := preload("res://models/ruins_temple.glb")
+const SHIPWRECK_SHORE := preload("res://models/shipwreck_shore.glb")
+const BEACON_SHADER := preload("res://shaders/beacon.gdshader")
+const FOLIAGE_SHADER := preload("res://shaders/foliage.gdshader")
+
 var RES := 28 if OS.has_feature("mobile") else 40  # terrain grid per island
 
 var _cells := {}  # Vector2i -> Node3D or null
@@ -15,8 +23,14 @@ var _noise := FastNoiseLite.new()
 var _ground := ShaderMaterial.new()
 var _leaves: Array[ShaderMaterial] = []
 var _plants := {}  # name -> Mesh
-var _rock := SphereMesh.new()
+var _rock: Mesh
 var _palm_mesh: Mesh
+
+var _lighthouse_pivot: Node3D
+var _lighthouse_beam_mat: ShaderMaterial
+var _lighthouse_light: OmniLight3D
+var _idols := {}  # id_str -> Node3D
+var _ghosts: Array[Node3D] = []
 
 func _ready() -> void:
 	_noise.frequency = 0.025
@@ -25,31 +39,51 @@ func _ready() -> void:
 	var folder := "res://assets/04_islands_environment/"
 	for n in ["sand_coral", "jungle_grass", "cliff_rock"]:
 		_ground.set_shader_parameter(n, load(folder + n + "_albedo.png"))
+		_ground.set_shader_parameter(n + "_normal", load(folder + n + "_normal.png"))
 	for n in ["jungle_tree", "tropical_fern", "palm_cluster"]:
 		var scene: Node = load("res://models/%s.glb" % n).instantiate()
-		_plants[n] = (scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
+		_plants[n] = (scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh.duplicate()
 		scene.free()
 		for k in _plants[n].get_surface_count():
 			var old := _plants[n].surface_get_material(k) as BaseMaterial3D
 			if old:
 				var bendy := ShaderMaterial.new()
-				bendy.shader = preload("res://shaders/foliage.gdshader")
+				bendy.shader = FOLIAGE_SHADER
 				bendy.set_shader_parameter("tint", old.albedo_color)
 				if old.albedo_texture:
 					bendy.set_shader_parameter("leaf", old.albedo_texture)
 				_plants[n].surface_set_material(k, bendy)
 				_leaves.append(bendy)
-	_rock.radius = 1.0
-	_rock.height = 1.4
-	_rock.radial_segments = 7
-	_rock.rings = 3
+
+	# Faceted Blender boulder with coastal cliff rock texture + normal map
+	var b_scene := BOULDER.instantiate()
+	_rock = (b_scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh.duplicate()
+	b_scene.free()
 	var stone := StandardMaterial3D.new()
 	stone.albedo_texture = load(folder + "cliff_rock_albedo.png")
-	stone.roughness = 1.0
-	_rock.material = stone
+	stone.normal_enabled = true
+	stone.normal_texture = load(folder + "cliff_rock_normal.png")
+	stone.uv1_triplanar = true
+	stone.uv1_scale = Vector3(0.4, 0.4, 0.4)
+	stone.roughness = 0.94
+	_rock.surface_set_material(0, stone)
+
+	# Palm tree: keep bark rigid, make fronds sway gracefully in the wind with their leaf textures!
 	var palm := PALM.instantiate()
-	_palm_mesh = (palm.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
+	_palm_mesh = (palm.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh.duplicate()
 	palm.free()
+	for k in _palm_mesh.get_surface_count():
+		var old := _palm_mesh.surface_get_material(k) as BaseMaterial3D
+		if old:
+			var lname := old.resource_name.to_lower()
+			if lname.contains("leaf") or lname.contains("frond"):
+				var bendy := ShaderMaterial.new()
+				bendy.shader = FOLIAGE_SHADER
+				bendy.set_shader_parameter("tint", old.albedo_color)
+				if old.albedo_texture:
+					bendy.set_shader_parameter("leaf", old.albedo_texture)
+				_palm_mesh.surface_set_material(k, bendy)
+				_leaves.append(bendy)
 
 func update(pos: Vector3) -> void:
 	var c := Vector2i(floori(pos.x / CELL), floori(pos.z / CELL))
@@ -57,8 +91,15 @@ func update(pos: Vector3) -> void:
 		_center = c
 		for key in _cells.keys():
 			if absi(key.x - c.x) > RANGE or absi(key.y - c.y) > RANGE:
-				if _cells[key]:
-					_cells[key].queue_free()
+				var node: Node3D = _cells[key]
+				if node:
+					_ghosts.erase(node)
+					var id_key := Game.key_text(key)
+					_idols.erase(id_key)
+					if key == Vector2i.ZERO:
+						_lighthouse_pivot = null
+						_lighthouse_light = null
+					node.queue_free()
 				_cells.erase(key)
 		_queue.clear()
 		for x in range(c.x - RANGE, c.x + RANGE + 1):
@@ -72,6 +113,56 @@ func update(pos: Vector3) -> void:
 		_cells[key] = _make(key)
 		if _cells[key]:
 			break
+
+# Animates Port Haven's rotating lighthouse beacon, glowing temple idols, and bobbing ghost ships
+func animate(delta: float, time: float, storm: float, looted: Dictionary) -> void:
+	if is_instance_valid(_lighthouse_pivot):
+		_lighthouse_pivot.rotation.y += delta * 0.55
+		var dark := maxf(Nature.night(), maxf(Nature.dusk() * 0.75, storm))
+		if _lighthouse_beam_mat:
+			_lighthouse_beam_mat.set_shader_parameter("intensity", lerpf(0.05, 0.55, dark))
+		if is_instance_valid(_lighthouse_light):
+			_lighthouse_light.light_energy = lerpf(0.6, 3.6, dark)
+
+	for id_str in _idols.keys():
+		var idol = _idols[id_str]
+		if not is_instance_valid(idol):
+			_idols.erase(id_str)
+			continue
+		if looted.has(id_str):
+			idol.visible = false
+		else:
+			idol.visible = true
+			idol.rotation.y = time * 0.9
+			idol.position.y = 2.25 + sin(time * 2.2) * 0.14
+
+	for g in _ghosts:
+		if not is_instance_valid(g):
+			continue
+		var p := g.position
+		var h := Waves.height(p.x, p.z, time)
+		g.position.y = h - 0.55
+		var hulk := g.get_child(0) as Node3D
+		if hulk:
+			hulk.rotation.x = 0.05 + sin(time * 0.8 + p.x * 0.02) * 0.06
+			hulk.rotation.z = 0.22 + cos(time * 0.65 + p.z * 0.02) * 0.08
+
+# Up to 8 nearest real islands as Vector4(x, z, radius, active) for water.gdshader shallows & surf
+func nearest_water_islands(ship_pos: Vector3) -> PackedVector4Array:
+	var list := []
+	for island in _cells.values():
+		if island == null or not island.has_meta("radius"):
+			continue
+		var d := Vector2(island.position.x - ship_pos.x, island.position.z - ship_pos.z).length()
+		list.append([d, island.position.x, island.position.z, float(island.get_meta("radius"))])
+	list.sort_custom(func(a, b): return a[0] < b[0])
+	var out := PackedVector4Array()
+	for i in 8:
+		if i < list.size():
+			out.append(Vector4(list[i][1], list[i][2], list[i][3], 1.0))
+		else:
+			out.append(Vector4.ZERO)
+	return out
 
 # Stops the ship from running over land. Returns the speed of a crash, or 0.
 func collide(ship: Node3D) -> float:
@@ -127,12 +218,15 @@ func info(key: Vector2i) -> Dictionary:
 	elif roll < 0.45:
 		var kind: String = ["island", "island", "treasure", "treasure", "ruins", "wreck"][rng.randi() % 6]
 		var r := rng.randf_range(30.0, 90.0)
-		out = {"kind": kind, "name": name, "radius": r, "peak": r * rng.randf_range(0.15, 0.6),
-			"pos": Vector3((key.x + rng.randf_range(0.35, 0.65)) * CELL, 0, (key.y + rng.randf_range(0.35, 0.65)) * CELL),
-			"offset": Vector2(rng.randf_range(-5000, 5000), rng.randf_range(-5000, 5000))}
+		var pos := Vector3((key.x + rng.randf_range(0.35, 0.65)) * CELL, 0, (key.y + rng.randf_range(0.35, 0.65)) * CELL)
+		# Keep Port Haven's harbor approaches clear of overlapping procedural islands
+		if Vector2(pos.x - 170.0, pos.z + 110.0).length() >= r + 115.0:
+			out = {"kind": kind, "name": name, "radius": r, "peak": r * rng.randf_range(0.15, 0.6),
+				"pos": pos, "offset": Vector2(rng.randf_range(-5000, 5000), rng.randf_range(-5000, 5000))}
 	elif roll < 0.54:
-		out = {"kind": "derelict", "name": "Ghost ship of " + name, "radius": 0.0,
-			"pos": Vector3((key.x + rng.randf_range(0.2, 0.8)) * CELL, 0, (key.y + rng.randf_range(0.2, 0.8)) * CELL)}
+		var dpos := Vector3((key.x + rng.randf_range(0.2, 0.8)) * CELL, 0, (key.y + rng.randf_range(0.2, 0.8)) * CELL)
+		if Vector2(dpos.x - 170.0, dpos.z + 110.0).length() >= 100.0:
+			out = {"kind": "derelict", "name": "Ghost ship of " + name, "radius": 0.0, "pos": dpos}
 	if not out.is_empty():
 		out.key = key
 	_info[key] = out
@@ -144,10 +238,12 @@ func spot(data: Dictionary, low: float, high: float) -> Vector3:
 		return data.sight
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(data.key) + 7
-	var start := rng.randf() * TAU
+	# Port Haven greets sailors on the south-west bay facing the starting sea!
+	var start := atan2(110.0, -170.0) if data.kind == "port" else rng.randf() * TAU
 	data.sight = data.pos + Vector3(0, height(data, 0, 0), 0)
 	for i in 64:
-		var dir := Vector2.from_angle(start + i * TAU / 64.0)
+		var offset := (i / 2.0 if i % 2 == 0 else -(i + 1) / 2.0) * TAU / 64.0 if data.kind == "port" else i * TAU / 64.0
+		var dir := Vector2.from_angle(start + offset)
 		var d: float = data.radius * 1.5
 		while d > 0.0:
 			var y := height(data, dir.x * d, dir.y * d)
@@ -209,59 +305,112 @@ func _make(key: Vector2i) -> Node3D:
 	_scatter(island, rng, _plants.jungle_tree, int(r * 1.6 * few), Vector2(2.2, r * 0.35), Vector2(0.8, 1.4))
 	_scatter(island, rng, _plants.tropical_fern, int(r * 3.0 * few), Vector2(1.6, r * 0.3), Vector2(0.7, 1.5))
 	_scatter(island, rng, _plants.palm_cluster, int(r * 0.25 * few), Vector2(0.8, 2.5), Vector2(0.8, 1.2))
-	_scatter(island, rng, _rock, int(r * 0.7 * few), Vector2(-0.8, 1.2), Vector2(0.5, 2.4))
+	_scatter(island, rng, _rock, int(r * 0.75 * few), Vector2(-0.8, 1.5), Vector2(0.55, 2.3))
 	_add_sight(island, data)
 	return island
 
-# The thing worth finding on an island
+# The thing worth finding on an island — full Blender landmarks with lighting!
 func _add_sight(island: Node3D, data: Dictionary) -> void:
 	if data.kind == "island":
 		return
 	var local := spot(data, 1.0, maxf(3.0, data.radius * 0.15)) - island.position
 	var sight := Node3D.new()
 	sight.position = local
+	# Face outward toward the sea/beach
+	var face := Vector2(local.x, local.z)
+	if face.length() > 0.5:
+		sight.rotation.y = atan2(face.x, face.y)
 	island.add_child(sight)
-	var wood := Color(0.22, 0.12, 0.05)
-	var stone := Color(0.32, 0.31, 0.27)
-	var gold := Color(0.75, 0.52, 0.1)
 	match data.kind:
 		"treasure":
 			sight.add_child(CHEST.instantiate())
 			for a in [45, -45]:
-				MeshKit.add(sight, MeshKit.box(Vector3(2.4, 0.06, 0.3)), Color(0.5, 0.03, 0.02), Vector3(0, 0.06, 1.6), Vector3(0, a, 0))
+				MeshKit.add(sight, MeshKit.box(Vector3(2.6, 0.08, 0.32)), Color(0.58, 0.04, 0.03), Vector3(0, 0.06, 1.65), Vector3(0, a, 0))
+			var barrel := BARREL.instantiate() as Node3D
+			barrel.position = Vector3(-1.35, 0.42, -0.45)
+			sight.add_child(barrel)
+			var glint := OmniLight3D.new()
+			glint.position = Vector3(0, 1.4, 0)
+			glint.light_color = Color(1.0, 0.82, 0.30)
+			glint.light_energy = 1.6
+			glint.omni_range = 12.0
+			sight.add_child(glint)
 		"ruins":
-			for i in 8:
-				var h := 1.5 + (i * 7 % 5) * 0.7
-				var p := Vector3(cos(i * TAU / 8.0), 0, sin(i * TAU / 8.0)) * 4.0
-				MeshKit.add(sight, MeshKit.cylinder(0.35, 0.45, h), stone, p + Vector3(0, h / 2.0 - 0.3, 0))
-			MeshKit.add(sight, MeshKit.box(Vector3(1.4, 1.0, 1.4)), stone, Vector3(0, 0.3, 0))
-			MeshKit.add(sight, MeshKit.box(Vector3(0.4, 0.4, 0.4)), gold, Vector3(0, 1.1, 0), Vector3(45, 45, 0))
+			var temple := RUINS_TEMPLE.instantiate() as Node3D
+			sight.add_child(temple)
+			var idol := temple.find_child("GoldenIdol", true, false) as Node3D
+			if idol:
+				var glow := OmniLight3D.new()
+				glow.position = Vector3(0, 0.6, 0)
+				glow.light_color = Color(1.0, 0.78, 0.24)
+				glow.light_energy = 2.0
+				glow.omni_range = 14.0
+				idol.add_child(glow)
+				_idols[Game.key_text(data.key)] = idol
 		"wreck":
-			for i in 7:
-				for side in [-1.0, 1.0]:
-					MeshKit.add(sight, MeshKit.box(Vector3(0.25, 3.0, 0.3)), wood, Vector3(side * 1.8, 0.9, i * 1.1 - 3.3), Vector3(0, 0, -side * 30))
-			MeshKit.add(sight, MeshKit.box(Vector3(0.5, 0.5, 9.0)), wood, Vector3(0, 0.1, 0))
-			MeshKit.add(sight, MeshKit.cylinder(0.15, 0.3, 8.0), wood, Vector3(1.0, 1.6, 1.0), Vector3(0, 0, 62))
+			var wreck := SHIPWRECK_SHORE.instantiate() as Node3D
+			sight.add_child(wreck)
+			var lantern := OmniLight3D.new()
+			lantern.position = Vector3(0, 2.2, 0.6)
+			lantern.light_color = Color(0.95, 0.66, 0.30)
+			lantern.light_energy = 1.2
+			lantern.omni_range = 11.0
+			sight.add_child(lantern)
 		"port":
-			MeshKit.add(sight, MeshKit.box(Vector3(6, 3.5, 5)), Color(0.55, 0.45, 0.3), Vector3(0, 1.75, -5))
-			MeshKit.add(sight, MeshKit.cylinder(0.1, 4.6, 2.6, 4), Color(0.4, 0.07, 0.04), Vector3(0, 4.8, -5), Vector3(0, 45, 0))
-			MeshKit.add(sight, MeshKit.box(Vector3(1.1, 2.0, 0.2)), wood, Vector3(0, 1.0, -2.45))
-			MeshKit.add(sight, MeshKit.box(Vector3(2.0, 1.0, 0.8)), wood, Vector3(0, 0.5, 0))
-			MeshKit.add(sight, MeshKit.cylinder(0.15, 0.15, 12.0), wood, Vector3(5, 6, 0))
-			MeshKit.add(sight, MeshKit.box(Vector3(3.0, 1.6, 0.1)), gold, Vector3(6.6, 11, 0))
+			var port := PORT_HAVEN.instantiate() as Node3D
+			sight.add_child(port)
+			# Warm harbour tavern porch lantern
+			var hearth := OmniLight3D.new()
+			hearth.position = Vector3(0, 2.8, -1.6)
+			hearth.light_color = Color(1.0, 0.72, 0.34)
+			hearth.light_energy = 2.2
+			hearth.omni_range = 18.0
+			port.add_child(hearth)
+			# Rotating volumetric coastal lighthouse beacon!
+			var beacon_loc := port.find_child("LighthouseBeacon", true, false) as Node3D
+			if beacon_loc:
+				_lighthouse_pivot = Node3D.new()
+				beacon_loc.add_child(_lighthouse_pivot)
+				_lighthouse_light = OmniLight3D.new()
+				_lighthouse_light.light_color = Color(1.0, 0.84, 0.45)
+				_lighthouse_light.light_energy = 3.0
+				_lighthouse_light.omni_range = 38.0
+				_lighthouse_pivot.add_child(_lighthouse_light)
+				_lighthouse_beam_mat = ShaderMaterial.new()
+				_lighthouse_beam_mat.shader = BEACON_SHADER
+				_lighthouse_beam_mat.set_shader_parameter("intensity", 0.6)
+				for dir_sign in [-1.0, 1.0]:
+					var cone := CylinderMesh.new()
+					cone.top_radius = 0.55
+					cone.bottom_radius = 6.2
+					cone.height = 56.0
+					cone.radial_segments = 16
+					cone.cap_top = false
+					cone.cap_bottom = false
+					var beam := MeshInstance3D.new()
+					beam.mesh = cone
+					beam.material_override = _lighthouse_beam_mat
+					beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					beam.rotation_degrees = Vector3(90.0 * dir_sign, 0, 0)
+					beam.position = Vector3(0, -1.2, 28.5 * dir_sign)
+					_lighthouse_pivot.add_child(beam)
 
 func _ghost_ship(island: Node3D) -> void:
 	var hulk := Node3D.new()
 	hulk.rotation = Vector3(0.05, hash(island.position) % 628 / 100.0, 0.22)
-	hulk.position.y = -0.6
+	hulk.position.y = -0.2
 	island.add_child(hulk)
 	var model := ShipModel.new()
 	model.build(hulk)
+	model.apply_style("brig", "phantom")
 	for sail in model.sails:
 		sail.scale.y = 0.25
 	model.jib_sail.visible = false
 	for lamp in model.lamps:
-		lamp.visible = false
+		lamp.light_color = Color(0.25, 0.95, 0.72)
+		lamp.light_energy = 1.6
+		lamp.omni_range = 16.0
+	_ghosts.append(island)
 
 # MultiMesh draws all palms of an island in one go
 func _plant_palms(island: Node3D, rng: RandomNumberGenerator, r: float) -> void:
@@ -275,7 +424,7 @@ func _plant_palms(island: Node3D, rng: RandomNumberGenerator, r: float) -> void:
 	for i in int(r * 3.0):
 		var p := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * r
 		var y := height(island.get_meta("info"), p.x, p.y)
-		if y > 1.2 and y < r * 0.2 and p.distance_to(clearing) > 11.0:
+		if y > 1.2 and y < r * 0.2 and p.distance_to(clearing) > (17.0 if data.kind == "port" else 13.0):
 			var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.7, 1.3))
 			spots.append(Transform3D(basis, Vector3(p.x, y, p.y)))
 	var mm := MultiMesh.new()
@@ -299,7 +448,7 @@ func _scatter(island: Node3D, rng: RandomNumberGenerator, mesh: Mesh, tries: int
 	for i in tries:
 		var p: Vector2 = Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * data.radius * 1.15
 		var y := height(data, p.x, p.y)
-		if y > band.x and y < band.y and p.distance_to(clearing) > 11.0:
+		if y > band.x and y < band.y and p.distance_to(clearing) > (17.0 if data.kind == "port" else 13.0):
 			var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(size.x, size.y))
 			spots.append(Transform3D(basis, Vector3(p.x, y, p.y)))
 	var mm := MultiMesh.new()

@@ -16,12 +16,10 @@ void vertex() {
 }
 
 void fragment() {
-	vec4 c = texture(leaf, UV) * tint * COLOR;
-	// Thin out leaves that are right in front of the camera
-	float near = smoothstep(4.0, 10.0, length(VERTEX));
-	if (c.a < 0.4 || near < fract(52.98 * fract(dot(FRAGCOORD.xy, vec2(0.0671, 0.0058))))) {
+	vec4 c = texture(leaf, UV) * tint;
+	if (c.a < 0.4) {
 		discard;
 	}
 	ALBEDO = c.rgb;
-	ROUGHNESS = 0.9;
+	ROUGHNESS = 0.88;
 }

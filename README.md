@@ -1,6 +1,6 @@
 # Color of the Sea
 
-A relaxed pirate sailing adventure made with Godot 4 (4.2 or newer). Sail, explore, find treasure. No combat.
+A relaxed pirate sailing adventure made with Godot 4 (4.2 or newer). Sail, explore, chart islands, spot sea life, and find treasure. No combat.
 
 ## How to run
 1. On GitHub: Code > Download ZIP, then unzip.
@@ -12,54 +12,54 @@ A relaxed pirate sailing adventure made with Godot 4 (4.2 or newer). Sail, explo
 2. Download this repo as a ZIP and unzip it.
 3. In Godot, tap **Import**, choose `project.godot`, then press play.
 
-Touch controls: left joystick to walk or steer (up / down moves the sails at the wheel), **USE**, **SAIL**, **ANCHOR**, **MAP**, **SKY** (weather), **MENU**. Drag to look, pinch to zoom.
+Touch controls: left joystick to walk or steer (up / down trims sails at the wheel), **USE**, **SAIL**, **ANCHOR** (switches to **LANTERN** ashore), **SPYGLASS**, **MAP**, **SKY** (weather), **TIME**, **MENU**. Drag to look, pinch to zoom.
 
 ## Keyboard controls
 | Key | Action |
 |---|---|
 | A / D, W / S at the wheel | Steer, raise / lower sails |
-| WASD away from the wheel | Walk |
-| E | Use what is in front of you |
+| WASD away from the wheel | Walk (`Shift` to sprint ashore) |
+| E | Use station / interact / haul salvage / go ashore |
+| Q | Raise / lower Brass Spyglass (charts distant islands & wildlife) |
+| L | Toggle Captain's brass hand-lantern (auto-lights at dusk/night) |
 | F | Lower / furl all sails |
-| X | Drop / raise anchor |
-| M | Sea chart |
-| Esc | Menu (save, new voyage) |
+| X | Drop / weigh anchor |
+| M | Interactive Sea Chart (drag pan, wheel zoom, click to pin course, right-click to clear, `R` recenter) |
+| J | Captain's Log (voyage stats, ancient relics, message-in-a-bottle stories) |
+| T | Skip six hours |
+| Esc | Pause Menu (Log, Chart, Save, Graphics, Audio & Music, New voyage) |
 | Mouse drag / wheel | Look / zoom |
 | 1 / 2 / 3 / 4 / 0 | Clear / rain / storm / fog / automatic weather |
 
-## Graphics presets
-Menu (Esc) > Graphics. Low, Medium (phone default), High (computer default) and Ultra change water detail, anti-aliasing, render scale, shadows and the amount of rain and spray. Kept in `user://graphics.cfg`.
+## Graphics & audio settings
+Menu (`Esc`) > **Graphics** (Low, Medium, High, Ultra) and **Audio & Music** (Mute, Master volume, Sea Shanty volume). Stored separately in `user://graphics.cfg` so starting a new voyage keeps your preferences.
 
 ## Things to do
-- **Explore:** find islands, treasure chests, ruins, shipwrecks and drifting ghost ships.
-- **Go ashore:** anchor (X) near an island, walk to the gangway on the right side and press E.
-- **Walk the island:** collect gold coins and climb to the red flag on the high ground.
-- **Treasure maps:** found in wrecks and ghost ships, marked with a red X on your chart.
-- **Screen:** compass and wind/speed top left, little map and next place on the right, time and weather chips.
-- **Compass:** red is north, white the wind, blue the current, the gold star an undiscovered place.
-- **Wind and current:** the ship is fastest with the wind behind it and drifts with the current unless anchored.
-- **Day and night:** a full cycle takes 7 minutes. T (or the moon button) skips six hours.
-- **Port Haven:** north-east of the start. Go ashore to repair, upgrade or buy ships.
-- **Storms:** lower your sails (at most half) or the hull takes damage.
+- **Explore an endless sea:** discover tropical islands, treasure camps, overgrown ancient sea-temples, beached shipwrecks, and bobbing emerald-lit ghost ships.
+- **Brass Spyglass (`Q`):** peer across the horizon to identify and chart uncharted islands, ghost ships, humpback whales, and dolphin pods from up to 1.5 km away.
+- **Living ocean:** watch seagulls wheel overhead, dolphins leap along your bow wave, humpback whales breach with tall mist spouts, and bioluminescent manta rays glide through turquoise coastal shallows.
+- **Drifting flotsam & message bottles:** sail beside floating crates and glowing message bottles to recover gold, salvage hull-repair timber, treasure maps, and sea-lore notes.
+- **Interactive Sea Chart (`M`):** pan and zoom across your antique parchment chart and click anywhere to drop a crimson Waypoint Pin that guides your compass and minimap.
+- **Go ashore:** drop anchor (`X`) near an island and press `E` to row ashore. Sprint (`Shift`), collect gleaming gold coins, climb to the fluttering crimson summit flag, and light your brass hand-lantern (`L`) after sunset.
+- **Port Haven:** north-east of the start — guided by a red-and-white coastal lighthouse with a rotating golden beacon. Visit the Harbour Master to repair your hull, upgrade Sails/Hull/Rudder, buy ships (Brigantine, Sloop, Galleon), customize Sail & Hull Painter themes (Weathered Ivory, Crimson Corsair, Royal Admiral, Emerald Reef, Midnight Phantom), buy treasure charts, or take optional relaxed Harbour Voyages.
+- **Storms & navigation:** compass shows red North, white wind pip, blue ocean current pip, and your gold star / crimson waypoint bearing. Keep sails at half or below during heavy storms to protect your hull.
 
-Progress is saved automatically.
+Progress saves automatically to `user://save.json` (atomic temp-file write; backward compatible with older saves).
 
 ## Project layout
 | Path | What it does |
 |---|---|
-| `main.tscn`, `scripts/main.gd` | Scene setup, sky, water, HUD text, station actions, input |
-| `scripts/ship.gd`, `ship_model.gd` | Sailing, floating on waves, Blender pirate ship (`models/pirate_ship.glb`) + animated sails |
-| `scripts/player.gd`, `camera_rig.gd` | Captain movement and follow camera |
-| `scripts/ship_sounds.gd` | Water along the hull, creaking timber, sail flaps |
-| `scripts/islands.gd` | Endless island world from noise, collisions, beaches |
-| `scripts/adventure.gd`, `game.gd` | Treasure, voyages, port shop, chart, save data |
-| `scripts/weather.gd`, `waves.gd` | Storm cycle, rain, generated sound, wave maths |
-| `scripts/ui.gd`, `touch.gd` | HUD, menus, sea chart, Android touch controls |
-| `shaders/` | Water, sky, sail, flag and wood |
-| `assets/` | Asset library (see `assets/README.md`) |
-
-## Saves
-Progress is stored in `user://save.json`: every 10 seconds, on discoveries and trades, and when the app is closed or paused.
+| `main.tscn`, `scripts/main.gd` | Scene setup, sky, water uniforms, HUD/camera/wildlife/flotsam wiring, input |
+| `scripts/ship.gd`, `ship_model.gd` | Sailing, wave floating, Blender pirate ship, ship themes, night lanterns, dropping anchor |
+| `scripts/player.gd`, `camera_rig.gd` | Articulated 3D Pirate Captain with hand-lantern & sprint; follow camera, spyglass zoom & shake |
+| `scripts/wildlife.gd`, `flotsam.gd` | Seagulls, bow-riding dolphins, breaching whales, reef mantas, drifting salvage & bottles |
+| `scripts/islands.gd`, `explore.gd` | Procedural normal-mapped islands, Blender landmarks, rotating lighthouse, coins & summit flag |
+| `scripts/adventure.gd`, `game.gd` | Spyglass discovery, waypoints, Port Haven harbour/painter/voyages, Captain's Log, save data |
+| `scripts/pirate_map.gd`, `hud.gd`, `ui.gd`, `touch.gd`, `icons.gd` | Interactive parchment chart, nautical HUD, spyglass lens, mahogany-and-brass menus, touch UI |
+| `scripts/weather.gd`, `waves.gd`, `nature.gd` | Dynamic weather, thunder, Gerstner waves, wind/current/day-night clock |
+| `scripts/ambience.gd`, `ship_sounds.gd` | Looping sea shanty, gulls, ocean waves, synthesized bell, fanfare, whale song, footsteps |
+| `shaders/` | Turquoise shallow water + shoreline surf, normal-mapped islands, sky/cirrus/shooting stars, sails, flags, wildlife, lighthouse beacon |
+| `tools/` | Blender 5.3 generators (`make_ship.py`, `make_models.py`, `make_world_models.py`) and asset generator (`make_assets.py`) |
 
 ## Ships and upgrades
 | Ship | Price | Top speed | Hull |
@@ -68,11 +68,11 @@ Progress is stored in `user://save.json`: every 10 seconds, on discoveries and t
 | Sloop | 600 | 30 | 70 |
 | Galleon | 1500 | 20 | 190 |
 
-Sails, hull and rudder can each be upgraded 3 times at Port Haven.
+Sails, hull, and rudder can each be upgraded 3 times at Port Haven, and 5 visual Sail & Hull Painter themes can be unlocked and equipped anytime.
 
-## Effects
-`scripts/wake.gd` generates the foam and bow spray in code (`shaders/trail.gdshader`, `shaders/hullfoam.gdshader`).
-
-## Models
-- Pirate ship (`models/pirate_ship.glb`, source `tools/pirate_ship.blend`): 18th-century pirate brigantine with carvel hull, bulwark framing, rigged naval guns, skeletal pirate figurehead, stern Jolly Roger escutcheon, stepped masts, deadeyes, dolphin-striker bowsprit, and sculpted yardarms.
-- Props (`palm.glb`, `barrel.glb`, `cannon.glb`, `chest.glb`, `rowboat.glb`) live in `models/`. Rebuild them with `blender -b -P tools/make_models.py`.
+## Rebuilding 3D models
+Rebuild the props and world models with Blender 5.x from the repo root:
+```bash
+blender -b --factory-startup --python-exit-code 1 -P tools/make_models.py
+blender -b --factory-startup --python-exit-code 1 -P tools/make_world_models.py
+```

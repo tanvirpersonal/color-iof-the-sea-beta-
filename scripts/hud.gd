@@ -1,48 +1,62 @@
 extends Control
-# Sailing screen: compass, wind and speed, time and weather, little map, next place, hull, sail, gold.
+# Sailing & ashore HUD: compass (N/wind/current/target), wind & speed, time & weather,
+# minimap, lookout/voyage/waypoint tag, context prompt pill, ashore tracker, and brass spyglass lens.
 
 var main: Node
 var _icon := ""
+var _prompt_text := ""
 var _usable := false
 var _pulse := 0.0
-var _hurt := false
+var _hurt_flash := 0.0
+var _note := ""
+var _t := 0.0
+var _spy_info := {}  # {name, subtitle, dist, progress, discovered}
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-var _note := ""
-
 func pulse(hurt: bool, text: String) -> void:
 	_note = text
-	_pulse = 3.0
-	_hurt = hurt
+	_pulse = 3.6
+	if hurt:
+		_hurt_flash = 0.55
 
 func set_prompt(text: String, usable: bool) -> void:
 	_usable = usable
+	_prompt_text = text
 	_icon = ""
 	for pair in [["wheel", "wheel"], ["sails", "sail"], ["anchor", "anchor"], ["chart", "map"], ["ashore", "down"],
-			["row back", "boat"], ["chest", "chest"], ["search", "chest"], ["harbour", "coin"], ["Gangway", "down"]]:
+			["row back", "boat"], ["chest", "chest"], ["search", "chest"], ["salvage", "chest"], ["haul", "chest"],
+			["harbour", "coin"], ["Gangway", "down"]]:
 		if text.contains(pair[0]):
 			_icon = pair[1]
 			break
 
+func set_spyglass_target(info: Dictionary) -> void:
+	_spy_info = info
+
 func _process(delta: float) -> void:
+	_t += delta
 	_pulse = maxf(_pulse - delta, 0.0)
+	_hurt_flash = maxf(_hurt_flash - delta, 0.0)
 	queue_redraw()
 
-func _bar(at: Vector2, icon: String, value: float, col: Color) -> void:
-	Icons.draw(self, icon, at, 13.0)
-	draw_line(at + Vector2(24, 0), at + Vector2(174, 0), Color(0, 0, 0, 0.35), 8.0)
+func _bar(at: Vector2, icon: String, value: float, col: Color, icon_col := Color.WHITE) -> void:
+	Icons.draw(self, icon, at, 13.0, icon_col)
+	draw_line(at + Vector2(24, 0), at + Vector2(174, 0), Color(0, 0, 0, 0.42), 8.0)
 	draw_line(at + Vector2(24, 0), at + Vector2(24 + 150 * clampf(value, 0.0, 1.0), 0), col, 8.0)
 
-const CHIP := Color(0.06, 0.08, 0.12, 0.62)
-const GOLD := Color(0.85, 0.68, 0.36)
+const CHIP := Color(0.06, 0.08, 0.12, 0.66)
+const GOLD := Color(0.88, 0.70, 0.36)
+const RED := Color(0.88, 0.24, 0.20)
 const RANGE := 420.0  # metres from the ship to the rim of the little map
 
-func _chip(rect: Rect2, fill := CHIP) -> void:
+func _chip(rect: Rect2, fill := CHIP, border := Color(GOLD, 0.35)) -> void:
 	var box := StyleBoxFlat.new()
 	box.bg_color = fill
+	box.border_color = border
+	box.set_border_width_all(1)
 	box.set_corner_radius_all(10)
 	draw_style_box(box, rect)
 
@@ -52,21 +66,40 @@ func _text(at: Vector2, text: String, px: int, col := Color.WHITE, centred := fa
 		at.x -= font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x / 2.0
 	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
 
-# North stays up; the needle points where the bow does
-func _compass(mid: Vector2, heading: float) -> void:
+# North stays up; red N, white wind tick, blue current tick, gold star / red waypoint tick on rim
+func _compass(mid: Vector2, ship, target: Dictionary, has_custom: bool) -> void:
+	var heading: float = ship.heading
 	draw_circle(mid, 50.0, CHIP)
 	draw_arc(mid, 50.0, 0, TAU, 64, GOLD, 3.0, true)
 	for i in 8:
 		var d := Vector2.UP.rotated(i * PI / 4.0)
 		var reach := 34.0 if i % 2 == 0 else 22.0
-		draw_colored_polygon(PackedVector2Array([mid + d * reach, mid + d.orthogonal() * 5.0, mid - d.orthogonal() * 5.0]), Color(GOLD, 0.65))
+		var col := Color(RED, 0.85) if i == 0 else Color(GOLD, 0.65)
+		draw_colored_polygon(PackedVector2Array([mid + d * reach, mid + d.orthogonal() * 5.0, mid - d.orthogonal() * 5.0]), col)
+
+	# White wind direction pip & blue ocean current pip on rim
+	var w := Nature.wind()
+	var wd := Vector2(w.x, w.z).normalized()
+	draw_circle(mid + wd * 44.0, 4.0, Color(0.95, 0.98, 1.0, 0.9))
+	var cur := Nature.current(ship.position)
+	if cur.length_squared() > 0.01:
+		var cd := Vector2(cur.x, cur.z).normalized()
+		draw_circle(mid + cd * 44.0, 4.0, Color(0.32, 0.72, 1.0, 0.9))
+
+	# Target bearing marker on rim (gold star or crimson pin)
+	if not target.is_empty():
+		var rel := Vector2(target.pos.x - ship.position.x, target.pos.z - ship.position.z)
+		if rel.length() > 1.0:
+			var td := rel.normalized()
+			Icons.draw(self, "pin" if has_custom else "star", mid + td * 44.0, 6.5, RED if has_custom else Color(1.0, 0.86, 0.30))
+
 	var bow := Vector2(-sin(heading), -cos(heading))
-	draw_colored_polygon(PackedVector2Array([mid + bow * 38.0, mid + bow.orthogonal() * 7.0, mid - bow.orthogonal() * 7.0]), Color.WHITE)
-	draw_colored_polygon(PackedVector2Array([mid - bow * 38.0, mid - bow.orthogonal() * 7.0, mid + bow.orthogonal() * 7.0]), Color(0.12, 0.12, 0.15))
+	draw_colored_polygon(PackedVector2Array([mid + bow * 37.0, mid + bow.orthogonal() * 6.5, mid - bow.orthogonal() * 6.5]), Color.WHITE)
+	draw_colored_polygon(PackedVector2Array([mid - bow * 37.0, mid - bow.orthogonal() * 6.5, mid + bow.orthogonal() * 6.5]), Color(0.12, 0.12, 0.15))
 	for pair in [["N", Vector2.UP], ["E", Vector2.RIGHT], ["S", Vector2.DOWN], ["W", Vector2.LEFT]]:
 		var at: Vector2 = mid + pair[1] * 52.0
-		draw_circle(at, 10.0, Color(0.06, 0.08, 0.12, 0.9))
-		_text(at + Vector2(0, 6), pair[0], 16, Color.WHITE, true)
+		draw_circle(at, 10.0, Color(0.06, 0.08, 0.12, 0.92))
+		_text(at + Vector2(0, 6), pair[0], 15, RED if pair[0] == "N" else Color.WHITE, true)
 
 # Wind (arrow shows where it blows compared with the bow) and the ship's speed
 func _speeds(at: Vector2, ship) -> void:
@@ -105,7 +138,7 @@ func _sky_chips(at: Vector2) -> void:
 			draw_line(at + Vector2(x, 82), at + Vector2(x - 3, 88), Color(0.55, 0.75, 1.0), 2.0)
 	_text(at + Vector2(50, 80), sky, 16)
 
-func _minimap(mid: Vector2, ship, places: Array, target: Dictionary) -> void:
+func _minimap(mid: Vector2, ship, places: Array, target: Dictionary, has_custom: bool) -> void:
 	var r := 78.0
 	draw_circle(mid, r, Color(0.05, 0.26, 0.34, 0.88))
 	for data in places:
@@ -113,45 +146,106 @@ func _minimap(mid: Vector2, ship, places: Array, target: Dictionary) -> void:
 		var size_ := maxf(data.radius * r / RANGE, 3.0)
 		if rel.length() + size_ > r:
 			continue
+		if data.kind == "derelict":
+			draw_circle(mid + rel, 3.2, Color(0.55, 0.92, 0.84))
+			continue
 		var shore := PackedVector2Array()
 		var land := PackedVector2Array()
-		if data.kind == "derelict":
-			draw_circle(mid + rel, 3.0, Color(0.7, 0.7, 0.75))
-			continue
 		for c in main._islands.outline(data):
 			shore.append(mid + rel + c * (r / RANGE))
 			land.append(mid + rel + c * (r / RANGE) * 0.65)
 		draw_colored_polygon(shore, Color(0.82, 0.74, 0.5))
 		draw_colored_polygon(land, Color(0.27, 0.5, 0.22))
-	if target:
+	if not target.is_empty():
 		var to := Vector2(target.pos.x - ship.position.x, target.pos.z - ship.position.z) * (r / RANGE)
 		var mark := mid + to.limit_length(r - 10.0)
-		draw_line(mid, mark, Color(1, 1, 1, 0.35), 1.5, true)
-		draw_colored_polygon(PackedVector2Array([mark + Vector2(0, -9), mark + Vector2(9, 0), mark + Vector2(0, 9), mark + Vector2(-9, 0)]), Color(1, 0.82, 0.25))
+		var col := RED if has_custom else Color(1, 0.82, 0.25)
+		draw_line(mid, mark, Color(col, 0.5), 1.8, true)
+		draw_colored_polygon(PackedVector2Array([mark + Vector2(0, -8), mark + Vector2(8, 0), mark + Vector2(0, 8), mark + Vector2(-8, 0)]), col)
 	var bow := Vector2(-sin(ship.heading), -cos(ship.heading))
 	draw_colored_polygon(PackedVector2Array([mid + bow * 13.0, mid - bow * 8.0 + bow.orthogonal() * 8.0, mid - bow * 8.0 - bow.orthogonal() * 8.0]), Color.WHITE)
 	draw_arc(mid, r, 0, TAU, 80, GOLD, 4.0, true)
 	draw_circle(mid + Vector2(0, -r), 11.0, Color(0.06, 0.08, 0.12, 0.95))
-	_text(mid + Vector2(0, -r + 6), "N", 16, Color.WHITE, true)
+	_text(mid + Vector2(0, -r + 6), "N", 15, RED, true)
 
-func _tag(mid: Vector2, ship, target: Dictionary) -> void:
+func _tag(mid: Vector2, ship, target: Dictionary, kind_label: String, is_custom: bool) -> void:
 	var title: String = target.name
 	var far: float = Vector2(target.pos.x - ship.position.x, target.pos.z - ship.position.z).length()
-	var wide := maxf(ThemeDB.fallback_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 56.0, 150.0)
-	var left := minf(mid.x - wide / 2.0, size.x - wide - 10.0)
-	_chip(Rect2(left, mid.y, wide, 52), Color(0.88, 0.75, 0.52, 0.93))
-	var ink := Color(0.2, 0.13, 0.06)
-	Icons.draw(self, "star", Vector2(left + 22, mid.y + 18), 9.0, ink)
-	_text(Vector2(left + 40, mid.y + 24), title, 18, ink)
-	_text(Vector2(left + 40, mid.y + 44), "%.1f km" % (far / 1000.0) if far >= 1000.0 else "%d m" % int(far), 15, ink)
+	var sub := "%.1f km" % (far / 1000.0) if far >= 1000.0 else "%d m" % int(far)
+	if kind_label != "":
+		sub += "  ·  " + kind_label
+	var wide := maxf(
+		maxf(ThemeDB.fallback_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x,
+			ThemeDB.fallback_font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x) + 56.0,
+		168.0
+	)
+	var left := minf(mid.x - wide / 2.0, size.x - wide - 12.0)
+	var bg := Color(0.92, 0.78, 0.56, 0.94) if not is_custom else Color(0.95, 0.82, 0.68, 0.95)
+	_chip(Rect2(left, mid.y, wide, 54), bg, Color(RED, 0.85) if is_custom else Color(0.35, 0.22, 0.08, 0.7))
+	var ink := Color(0.18, 0.11, 0.05)
+	Icons.draw(self, "pin" if is_custom else "star", Vector2(left + 22, mid.y + 20), 9.0, RED if is_custom else ink)
+	_text(Vector2(left + 40, mid.y + 24), title, 17, ink)
+	_text(Vector2(left + 40, mid.y + 44), sub, 14, Color(0.32, 0.18, 0.08))
 
 func _key_hints() -> void:
-	var rows := [["W  S", "Sails up / down"], ["A  D", "Turn"], ["Drag", "Look around"], ["E", "Interact"]]
+	var rows: Array
+	if main._adventure.ashore:
+		rows = [["W A S D", "Walk  (Shift: Sprint)"], ["E", "Interact"], ["L", "Lantern"], ["Q / M", "Spyglass / Chart"]]
+	elif main._station == "helm":
+		rows = [["W S / A D", "Sails / Steer"], ["Q / M", "Spyglass / Chart"], ["X / E", "Anchor / Deck"], ["J / Esc", "Log / Menu"]]
+	else:
+		rows = [["W A S D", "Walk deck"], ["E", "Use station"], ["Q / L", "Spyglass / Lantern"], ["M / J", "Chart / Log"]]
 	for i in rows.size():
-		var at := Vector2(28, size.y - 150 + i * 34)
-		_chip(Rect2(at, Vector2(230, 28)))
-		_text(at + Vector2(12, 20), rows[i][0], 15, GOLD)
-		_text(at + Vector2(70, 20), rows[i][1], 15)
+		var at := Vector2(24, size.y - 152 + i * 33)
+		_chip(Rect2(at, Vector2(252, 27)))
+		_text(at + Vector2(12, 19), rows[i][0], 14, GOLD)
+		_text(at + Vector2(96, 19), rows[i][1], 14)
+
+func _draw_spyglass() -> void:
+	var blend: float = main._camera.spy_blend()
+	if blend <= 0.02:
+		return
+	var mid := size / 2.0
+	var r := minf(size.x, size.y) * 0.42
+	# Dark outer mask around circular brass spyglass aperture
+	var dark := Color(0.02, 0.02, 0.03, 0.94 * blend)
+	var segs := 64
+	var outer := maxf(size.x, size.y) * 1.2
+	for i in segs:
+		var a0 := TAU * i / segs
+		var a1 := TAU * (i + 1) / segs
+		var p0 := mid + Vector2(cos(a0), sin(a0)) * r
+		var p1 := mid + Vector2(cos(a1), sin(a1)) * r
+		var q0 := mid + Vector2(cos(a0), sin(a0)) * outer
+		var q1 := mid + Vector2(cos(a1), sin(a1)) * outer
+		draw_colored_polygon(PackedVector2Array([p0, p1, q1, q0]), dark)
+	# Concentric brass rim & optical glass reflection
+	draw_arc(mid, r, 0, TAU, 96, Color(0.55, 0.40, 0.16, blend), 14.0, true)
+	draw_arc(mid, r - 6.0, 0, TAU, 96, Color(0.92, 0.76, 0.40, blend), 3.0, true)
+	draw_arc(mid, r + 6.0, 0, TAU, 96, Color(0.24, 0.16, 0.07, blend), 3.0, true)
+	# Fine optical crosshair ticks
+	var tick_col := Color(1.0, 0.92, 0.72, 0.45 * blend)
+	for d in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+		draw_line(mid + d * 18.0, mid + d * 46.0, tick_col, 1.5, true)
+	draw_arc(mid, 12.0, 0, TAU, 24, tick_col, 1.2, true)
+	var top_pill := Rect2(mid.x - 135, mid.y - r + 14, 270, 26)
+	_chip(top_pill, Color(0.06, 0.05, 0.04, 0.78 * blend), Color(GOLD, 0.65 * blend))
+	_text(Vector2(mid.x, mid.y - r + 32), "BRASS SPYGLASS  (Q to lower)", 14, Color(0.98, 0.90, 0.68, blend), true)
+
+	if not _spy_info.is_empty():
+		var name_t: String = _spy_info.name
+		var sub_t: String = "%s  ·  %d m" % [_spy_info.subtitle, int(_spy_info.dist)]
+		if not _spy_info.discovered:
+			sub_t += "  ·  Identifying..."
+		var w := maxf(ThemeDB.fallback_font.get_string_size(name_t, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x,
+			ThemeDB.fallback_font.get_string_size(sub_t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x) + 42.0
+		var box := Rect2(mid.x - w / 2.0, mid.y + r - 84, w, 58)
+		_chip(box, Color(0.08, 0.06, 0.04, 0.88 * blend), Color(GOLD, 0.85 * blend))
+		_text(Vector2(mid.x, box.position.y + 24), name_t, 19, Color(1.0, 0.90, 0.60, blend), true)
+		_text(Vector2(mid.x, box.position.y + 44), sub_t, 14, Color(0.90, 0.88, 0.82, blend), true)
+		var prog: float = _spy_info.get("progress", 0.0)
+		if not _spy_info.discovered and prog > 0.01:
+			draw_line(Vector2(box.position.x + 14, box.end.y - 5), Vector2(box.position.x + 14 + (box.size.x - 28) * prog, box.end.y - 5), GOLD, 3.0)
 
 func _draw() -> void:
 	if main == null or main._ui.is_open():
@@ -159,43 +253,101 @@ func _draw() -> void:
 	var ship = main._ship
 	var game: Game = main._adventure.game
 	var touch: bool = main._ui.touch
-	_compass(Vector2(78, 78), ship.heading)
+	var spy_b: float = main._camera.spy_blend()
+
+	if spy_b > 0.05:
+		_draw_spyglass()
+	if spy_b > 0.7:
+		# Keep notification banner visible even while using spyglass
+		_draw_pulse()
+		return
+
+	# Decide primary compass/lookout target: active voyage > custom chart waypoint > nearest undiscovered > Port Haven
+	var places: Array = main._adventure.nearby(3)
+	var target := {}
+	var kind_label := ""
+	var is_custom := false
+
+	var mission_t: Dictionary = main._adventure.target()
+	if not mission_t.is_empty():
+		target = mission_t
+		var m: Dictionary = game.data.mission
+		kind_label = "%ds left" % int(m.time) if m.type == "race" else ("Storm run" if m.type == "storm" else "Voyage")
+		is_custom = true
+	elif game.data.waypoint.size() >= 2:
+		var wp: Array = game.data.waypoint
+		target = {"name": str(wp[2]) if wp.size() >= 3 else "Pinned Course", "pos": Vector3(float(wp[0]), 0, float(wp[1]))}
+		kind_label = "Chart Pin"
+		is_custom = true
+	else:
+		for data in places:
+			if not game.data.found.has(Game.key_text(data.key)) and (target.is_empty() or data.pos.distance_to(ship.position) < target.pos.distance_to(ship.position)):
+				target = data
+				kind_label = "Uncharted"
+		if target.is_empty():
+			for data in places:
+				if data.kind == "port":
+					target = data
+					kind_label = "Harbour"
+
+	_compass(Vector2(78, 78), ship, target, is_custom)
 	_speeds(Vector2(146, 38), ship)
-	_bar(Vector2(34, 164), "hull", game.data.hp / game.max_hull(), Color(0.95, 0.4, 0.35))
+
+	var hp_ratio: float = game.data.hp / game.max_hull()
+	var hull_low := hp_ratio < 0.25
+	var pulse_col := Color(1.0, 0.32, 0.28) if (hull_low and sin(_t * 6.0) > 0.0) else Color.WHITE
+	_bar(Vector2(34, 164), "hull", hp_ratio, Color(0.95, 0.36, 0.32) if hull_low else Color(0.92, 0.45, 0.36), pulse_col)
 	_bar(Vector2(34, 194), "sail", ship.sail, Color(0.95, 0.88, 0.65))
 	Icons.draw(self, "coin", Vector2(34, 224), 12.0, Color(1, 0.8, 0.25))
 	_text(Vector2(58, 231), str(int(game.data.gold)), 20, Color(1, 0.9, 0.6))
 	if ship.anchored:
-		Icons.draw(self, "anchor", Vector2(34, 258), 14.0)
-	# Point to the nearest place not yet discovered, or home to port
-	var places: Array = main._adventure.nearby(3)
-	var target := {}
-	for data in places:
-		if not game.data.found.has(Game.key_text(data.key)) and (target.is_empty() or data.pos.distance_to(ship.position) < target.pos.distance_to(ship.position)):
-			target = data
-	if target.is_empty():
-		for data in places:
-			if data.kind == "port":
-				target = data
+		Icons.draw(self, "anchor", Vector2(34, 258), 14.0, GOLD)
+		_text(Vector2(58, 264), "Anchored", 15, GOLD)
+	elif hull_low:
+		_text(Vector2(24, 260), "Hull low — visit Port Haven or find timber", 14, Color(1.0, 0.56, 0.48))
+
 	# Touch buttons take the top and bottom right, so things move to make room
 	_sky_chips(Vector2(316, 30) if touch else Vector2(size.x - 170, 28))
 	var map_mid := Vector2(size.x - 100, 215) if touch else Vector2(size.x - 108, size.y - 108)
-	_minimap(map_mid, ship, places, target)
-	if target:
-		_tag(Vector2(size.x - 110, 315 if touch else 140), ship, target)
+	_minimap(map_mid, ship, places, target, is_custom)
+	if not target.is_empty():
+		_tag(Vector2(size.x - 110, 315 if touch else 138), ship, target, kind_label, is_custom)
+
+	# Ashore exploration tracker (Island name, coins collected, summit flag status!)
+	if main._adventure.ashore and not main._adventure.island.is_empty():
+		var isl_name: String = main._adventure.island.name
+		var exp_status: String = main._adventure.explore_status()
+		var header := "%s  —  %s" % [isl_name, exp_status]
+		var w := ThemeDB.fallback_font.get_string_size(header, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 36.0
+		_chip(Rect2(size.x / 2.0 - w / 2.0, 68, w, 34), Color(0.10, 0.08, 0.05, 0.82), Color(GOLD, 0.7))
+		_text(Vector2(size.x / 2.0, 91), header, 16, Color(0.98, 0.90, 0.68), true)
+
 	if not touch:
 		_key_hints()
-	if _icon:
-		var at := Vector2(size.x / 2.0, size.y - 72)
-		draw_circle(at, 34.0, Color(0.02, 0.05, 0.1, 0.45))
-		Icons.draw(self, _icon, at, 19.0, Color.WHITE if _usable else Color(1, 1, 1, 0.45))
-		if _usable and not main._ui.touch:
-			_text(at + Vector2(-6, 56), "E", 18, Color(1, 1, 1, 0.8))
-	if _pulse > 0.0:
-		var fade := minf(_pulse, 1.0)
-		if _hurt:
-			draw_rect(Rect2(Vector2.ZERO, size), Color(0.9, 0.1, 0.05, fade * 0.25))
-		# A small note near the top says what happened
-		var wide := ThemeDB.fallback_font.get_string_size(_note, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 28.0
-		_chip(Rect2(size.x / 2.0 - wide / 2.0, 24, wide, 32), Color(CHIP, CHIP.a * fade))
-		_text(Vector2(size.x / 2.0, 46), _note, 16, Color(1, 0.92, 0.7, fade), true)
+
+	# Bottom-center action icon + crisp readable prompt text pill!
+	if _icon != "" or _prompt_text != "":
+		var at := Vector2(size.x / 2.0, size.y - 74)
+		if _icon != "":
+			draw_circle(at, 32.0, Color(0.04, 0.07, 0.12, 0.68))
+			draw_arc(at, 32.0, 0, TAU, 36, Color(GOLD, 0.85 if _usable else 0.35), 2.0, true)
+			Icons.draw(self, _icon, at, 18.0, Color.WHITE if _usable else Color(1, 1, 1, 0.45))
+			if _usable and not touch:
+				_text(at + Vector2(0, 52), "E", 16, Color(1, 0.92, 0.72, 0.9), true)
+		if _prompt_text != "":
+			var pw := ThemeDB.fallback_font.get_string_size(_prompt_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 30.0
+			var py := at.y - 68.0 if _icon != "" else size.y - 58.0
+			_chip(Rect2(size.x / 2.0 - pw / 2.0, py, pw, 30), Color(0.06, 0.08, 0.12, 0.76))
+			_text(Vector2(size.x / 2.0, py + 21), _prompt_text, 15, Color(0.98, 0.94, 0.84), true)
+
+	_draw_pulse()
+
+func _draw_pulse() -> void:
+	if _hurt_flash > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.9, 0.1, 0.05, (_hurt_flash / 0.55) * 0.24))
+	if _pulse <= 0.0:
+		return
+	var fade := minf(_pulse, 1.0)
+	var wide := ThemeDB.fallback_font.get_string_size(_note, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 34.0
+	_chip(Rect2(size.x / 2.0 - wide / 2.0, 22, wide, 34), Color(CHIP, 0.85 * fade), Color(GOLD, 0.7 * fade))
+	_text(Vector2(size.x / 2.0, 45), _note, 16, Color(1, 0.93, 0.72, fade), true)

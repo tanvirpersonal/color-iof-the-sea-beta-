@@ -1,5 +1,5 @@
 extends Control
-# Android controls: left thumb joystick, right side buttons, drag to look, pinch to zoom.
+# Android controls: left thumb joystick, right side buttons (incl. Spyglass & Lantern), drag to look, pinch to zoom.
 
 const STICK_RADIUS := 110.0
 const ACTIONS := ["turn_left", "turn_right", "sail_up", "sail_down"]
@@ -10,6 +10,7 @@ var camera: Node3D
 var can_use := false
 var menu_open := false
 var chart_open := false
+var ashore := false
 
 var _stick_finger := -1
 var _stick_origin := Vector2.ZERO
@@ -29,14 +30,15 @@ func _buttons() -> Array:
 	if chart_open:
 		return [[KEY_M, "CLOSE", Vector2(w - 90, 80), 60.0]]
 	var out := [
-		[KEY_ESCAPE, "MENU", Vector2(w - 70, 60), 46.0],
-		[KEY_M, "MAP", Vector2(w - 180, 60), 46.0],
-		[KEY_0, "SKY", Vector2(w - 290, 60), 46.0],
-		[KEY_T, "TIME", Vector2(w - 400, 60), 46.0],
-		[KEY_X, "ANCHOR", Vector2(w - 280, h - 90), 62.0],
-		[KEY_F, "SAIL", Vector2(w - 430, h - 90), 62.0]]
+		[KEY_ESCAPE, "MENU", Vector2(w - 64, 58), 42.0],
+		[KEY_M, "MAP", Vector2(w - 160, 58), 42.0],
+		[KEY_Q, "SPY", Vector2(w - 256, 58), 42.0],
+		[KEY_0, "SKY", Vector2(w - 352, 58), 42.0],
+		[KEY_T, "TIME", Vector2(w - 448, 58), 42.0],
+		[KEY_L if ashore else KEY_X, "LIGHT" if ashore else "ANCHOR", Vector2(w - 280, h - 90), 58.0],
+		[KEY_F, "SAIL", Vector2(w - 420, h - 90), 58.0]]
 	if can_use:
-		out.append([KEY_E, "USE", Vector2(w - 120, h - 150), 85.0])
+		out.append([KEY_E, "USE", Vector2(w - 118, h - 146), 82.0])
 	return out
 
 func _process(_delta: float) -> void:
@@ -98,11 +100,14 @@ func _input(event: InputEvent) -> void:
 						break
 
 func _draw() -> void:
-	var icons := {KEY_ESCAPE: "menu", KEY_M: "map", KEY_0: "cloud", KEY_T: "moon", KEY_X: "anchor", KEY_F: "sail", KEY_E: "use"}
+	var icons := {
+		KEY_ESCAPE: "menu", KEY_M: "map", KEY_Q: "spyglass", KEY_0: "cloud",
+		KEY_T: "moon", KEY_X: "anchor", KEY_L: "lantern", KEY_F: "sail", KEY_E: "use"
+	}
 	for button in _buttons():
-		draw_circle(button[2], button[3], Color(0.02, 0.05, 0.1, 0.4))
-		draw_arc(button[2], button[3], 0, TAU, 40, Color(1, 0.85, 0.5, 0.8), 2.0)
-		Icons.draw(self, "close" if chart_open else icons[button[0]], button[2], button[3] * 0.55)
+		draw_circle(button[2], button[3], Color(0.02, 0.05, 0.1, 0.44))
+		draw_arc(button[2], button[3], 0, TAU, 40, Color(1, 0.85, 0.5, 0.82), 2.0)
+		Icons.draw(self, "close" if chart_open else icons[button[0]], button[2], button[3] * 0.52)
 	if menu_open or chart_open:
 		return
 	var origin := _stick_origin if _stick_finger >= 0 else Vector2(170, size.y - 170)

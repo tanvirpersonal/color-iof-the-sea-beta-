@@ -1,5 +1,5 @@
 class_name Icons
-# Small line icons drawn in code, so the screen needs no words.
+# Small vector icons drawn in code for crisp HUD and touch controls.
 
 static func draw(c: CanvasItem, name: String, p: Vector2, r: float, col := Color.WHITE) -> void:
 	var w := maxf(r * 0.14, 2.0)
@@ -62,6 +62,19 @@ static func draw(c: CanvasItem, name: String, p: Vector2, r: float, col := Color
 			for i in 11:
 				points.append(Vector2.from_angle(i * TAU / 10.0 - PI / 2.0) * (1.0 if i % 2 == 0 else 0.45))
 			line.call(points)
+		"spyglass":
+			line.call([Vector2(-0.85, 0.45), Vector2(0.65, -0.45)])
+			line.call([Vector2(-0.65, 0.75), Vector2(0.85, -0.15)])
+			line.call([Vector2(-0.85, 0.45), Vector2(-0.65, 0.75)])
+			line.call([Vector2(0.65, -0.45), Vector2(0.85, -0.15)])
+			line.call([Vector2(-0.15, 0.03), Vector2(0.05, 0.33)])
+		"lantern":
+			line.call([Vector2(-0.45, -0.45), Vector2(0.45, -0.45), Vector2(0.35, 0.65), Vector2(-0.35, 0.65), Vector2(-0.45, -0.45)])
+			line.call([Vector2(-0.25, -0.75), Vector2(0.25, -0.75)])
+			c.draw_circle(p + Vector2(0, 0.1) * r, r * 0.2, col)
+		"pin":
+			c.draw_circle(p + Vector2(0, -0.35) * r, r * 0.42, col)
+			line.call([Vector2(0, 0.05), Vector2(0, 0.9)])
 		_:  # use
 			c.draw_arc(p, r * 0.75, 0, TAU, 24, col, w, true)
 			c.draw_circle(p, r * 0.3, col)

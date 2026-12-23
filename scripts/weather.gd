@@ -3,6 +3,7 @@ extends Node3D
 # Keys: 1 clear, 2 rain, 3 storm, 4 fog, 0 automatic.
 
 const RATE := 22050
+signal thunder_clapped(intensity: float)
 
 # storm = darkness of the sky and sea, then cloud cover, rainfall, mist, wind strength
 const STATES := {
@@ -55,6 +56,12 @@ func _ready() -> void:
 		add_child(player)
 	_wind_sound.play()
 	_rain_sound.play()
+
+func _exit_tree() -> void:
+	for player in [_wind_sound, _rain_sound, _thunder]:
+		if is_instance_valid(player):
+			player.stop()
+			player.stream = null
 
 func hold(level: float) -> void:
 	_auto = false
@@ -148,6 +155,7 @@ func update(delta: float, center: Vector3) -> void:
 		if _thunder_in < 0.0:
 			_thunder.pitch_scale = randf_range(0.7, 1.2)
 			_thunder.play()
+			thunder_clapped.emit(db_to_linear(_thunder.volume_db))
 
 	_wind_sound.volume_db = linear_to_db(0.15 + Nature.wind_power * 0.85)
 	_rain_sound.volume_db = linear_to_db(maxf(rain * 0.5, 0.0001))
