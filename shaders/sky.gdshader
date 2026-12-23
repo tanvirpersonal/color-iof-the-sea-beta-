@@ -3,6 +3,7 @@ shader_type sky;
 uniform float storm = 0.0;
 uniform float cloudiness = 0.2;
 uniform float mist = 0.0;
+uniform vec3 mist_color : source_color = vec3(0.64, 0.70, 0.76);
 uniform float rainbow = 0.0;
 uniform float flash = 0.0;
 uniform float night = 0.0;
@@ -121,6 +122,9 @@ void sky() {
 		col += vec3(0.7, 0.75, 1.0) * (smoothstep(0.006, 0.0, d) * 3.0 + exp(-d * 30.0) * 0.35) * flash * step(up, 0.5);
 	}
 	// Sea mist swallows the horizon
-	col = mix(col, horizon_color, mist * (1.0 - smoothstep(0.0, 0.45, up)));
+	// Solid at the horizon, thinning overhead, with a faint glow round the sun or moon
+	float veil = smoothstep(0.0, 0.7, mist) * (1.0 - 0.7 * smoothstep(0.02, 0.75, up));
+	col = mix(col, mist_color, veil);
+	col += mist_color * pow(max(dot(EYEDIR, l), 0.0), 24.0) * mist * 0.5;
 	COLOR = col + vec3(0.45, 0.5, 0.7) * flash * (0.2 + cover * n);
 }

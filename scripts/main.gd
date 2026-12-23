@@ -31,6 +31,7 @@ var _station := "helm"  # "helm" while steering, "" while walking
 var _action := Callable()
 
 var _ambience: Node
+var _fog_banks: Node3D
 
 func _ready() -> void:
 	_setup_input()
@@ -56,6 +57,8 @@ func _ready() -> void:
 	add_child(_sounds)
 	_ship.body.add_child(_player)
 	_stand_at("helm")
+	_fog_banks = preload("res://scripts/fog_banks.gd").new()
+	add_child(_fog_banks)
 	_ambience = preload("res://scripts/ambience.gd").new()
 	add_child(_ambience)
 	add_child(_adventure)
@@ -427,8 +430,13 @@ func _update_look(storm: float, flash: float) -> void:
 	_water_mat.set_shader_parameter("wind_power", Nature.wind_power)
 	_water_mat.set_shader_parameter("wave_time", _time)
 	_water_mat.set_shader_parameter("waves", Waves.params())
-	_env.fog_light_color = horizon.lerp(Color(0.11, 0.15, 0.16), _weather.fog * Nature.night())
-	_env.fog_density = lerpf(0.0009, 0.004, storm) + _weather.fog * _weather.fog * 0.012
+	# Sea, sky and drifting banks share one fog colour, so there is no hard line at the horizon
+	var mist := Color(0.64, 0.70, 0.76).lerp(Color(0.72, 0.56, 0.50), dusk).lerp(Color(0.10, 0.14, 0.16), night)
+	var thick := smoothstep(0.0, 0.7, _weather.fog)
+	_env.fog_light_color = horizon.lerp(mist, thick)
+	_env.fog_density = lerpf(0.0009, 0.004, storm) + _weather.fog * _weather.fog * 0.007
+	_sky_mat.set_shader_parameter("mist_color", horizon.lerp(mist, thick))
+	_fog_banks.update(_last_delta, _ship.position, Nature.wind(), _weather.fog, mist)
 	_sky_mat.set_shader_parameter("cloudiness", _weather.cloud)
 	_sky_mat.set_shader_parameter("mist", _weather.fog)
 	_sky_mat.set_shader_parameter("rainbow", _weather.rainbow * (1.0 - night))
