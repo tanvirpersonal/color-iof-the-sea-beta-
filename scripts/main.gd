@@ -82,6 +82,16 @@ func set_quality(level: int) -> void:
 	_weather.set_density(preset.particles)
 	_wake.set_density(preset.particles)
 	_wildlife.set_density(preset.particles)
+	_trim_shadows(_ship)
+	# Two shadow slices instead of four, and simpler shapes for distant models
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	get_viewport().mesh_lod_threshold = 2.0
+
+# Ropes, lamps and other small parts are too thin to leave a shadow anyone would notice
+func _trim_shadows(node: Node) -> void:
+	for part in node.find_children("*", "MeshInstance3D", true, false):
+		if part.mesh and part.get_aabb().get_longest_axis_size() < 1.5:
+			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _process(delta: float) -> void:
 	# The world holds still while a menu or the chart is open

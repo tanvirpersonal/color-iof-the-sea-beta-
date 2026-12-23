@@ -428,15 +428,7 @@ func _plant_palms(island: Node3D, rng: RandomNumberGenerator, r: float) -> void:
 		if y > 1.2 and y < r * 0.2 and p.distance_to(clearing) > (17.0 if data.kind == "port" else 13.0):
 			var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.7, 1.3))
 			spots.append(Transform3D(basis, Vector3(p.x, y, p.y)))
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = _palm_mesh
-	mm.instance_count = spots.size()
-	for i in spots.size():
-		mm.set_instance_transform(i, spots[i])
-	var node := MultiMeshInstance3D.new()
-	node.multimesh = mm
-	island.add_child(node)
+	_batch(island, _palm_mesh, spots, 0.0, true)
 
 # Spreads copies of a mesh over ground between two heights, away from the sight
 func _scatter(island: Node3D, rng: RandomNumberGenerator, mesh: Mesh, tries: int, band: Vector2, size: Vector2) -> void:
@@ -452,19 +444,39 @@ func _scatter(island: Node3D, rng: RandomNumberGenerator, mesh: Mesh, tries: int
 		if y > band.x and y < band.y and p.distance_to(clearing) > (17.0 if data.kind == "port" else 13.0):
 			var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(size.x, size.y))
 			spots.append(Transform3D(basis, Vector3(p.x, y, p.y)))
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mesh
-	mm.instance_count = spots.size()
-	for i in spots.size():
-		mm.set_instance_transform(i, spots[i])
-		# Trunks and boulders are solid; ferns can be walked through
-		if mesh != _plants.tropical_fern:
-			var fat := (0.8 if mesh == _rock else 0.5) * spots[i].basis.get_scale().x
-			data.solids.append(Vector3(island.position.x + spots[i].origin.x, island.position.z + spots[i].origin.z, fat))
-	var node := MultiMeshInstance3D.new()
-	node.multimesh = mm
-	island.add_child(node)
+	# Trunks and boulders are solid; ferns can be walked through
+	if mesh != _plants.tropical_fern:
+		for t in spots:
+			var fat := (0.8 if mesh == _rock else 0.5) * t.basis.get_scale().x
+			data.solids.append(Vector3(island.position.x + t.origin.x, island.position.z + t.origin.z, fat))
+	# Small things stop being drawn far away, and ferns never cast shadows
+	var reach := 190.0 if mesh == _plants.tropical_fern else (280.0 if mesh == _rock else 0.0)
+	_batch(island, mesh, spots, reach, mesh != _plants.tropical_fern)
+
+# Draws the copies in four quarters of the island, so the camera skips the quarters it cannot see
+func _batch(island: Node3D, mesh: Mesh, spots: Array[Transform3D], reach: float, shadow: bool) -> void:
+	for quarter in 4:
+		var part := spots.filter(func(t): return int(t.origin.x > 0.0) + 2 * int(t.origin.z > 0.0) == quarter)
+		if part.is_empty():
+			continue
+		var centre := Vector3.ZERO
+		for t in part:
+			centre += t.origin / part.size()
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = part.size()
+		for i in part.size():
+			mm.set_instance_transform(i, Transform3D(part[i].basis, part[i].origin - centre))
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = mm
+		node.position = centre
+		if reach > 0.0:
+			node.visibility_range_end = reach
+			node.visibility_range_end_margin = 15.0
+		if not shadow:
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		island.add_child(node)
 
 # The real coastline, as points around the island centre (for the maps)
 func outline(data: Dictionary) -> PackedVector2Array:

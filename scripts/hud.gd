@@ -9,6 +9,11 @@ var _usable := false
 var _pulse := 0.0
 var _hurt_flash := 0.0
 var _note := ""
+var _stats := false  # performance read-out: F3, or tap with three fingers
+
+func _input(event: InputEvent) -> void:
+	if (event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F3) or (event is InputEventScreenTouch and event.pressed and event.index == 2):
+		_stats = not _stats
 var _t := 0.0
 var _spy_info := {}  # {name, subtitle, dist, progress, discovered}
 
@@ -248,6 +253,11 @@ func _draw_spyglass() -> void:
 			draw_line(Vector2(box.position.x + 14, box.end.y - 5), Vector2(box.position.x + 14 + (box.size.x - 28) * prog, box.end.y - 5), GOLD, 3.0)
 
 func _draw() -> void:
+	if _stats:
+		var line := "%d FPS  ·  %d draws  ·  %dk triangles" % [Engine.get_frames_per_second(),
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000]
+		_text(Vector2(size.x / 2.0, 110), line, 14, Color(0.6, 1.0, 0.6), true)
 	if main == null or main._ui.is_open():
 		return
 	var ship = main._ship
