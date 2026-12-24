@@ -68,7 +68,7 @@ void fragment() {
 			c = texture(sand_coral, uv_sand).rgb;
 			// Warm golden-ivory coral beach variation + subtle wind-swept sand ripples
 			float ripple = sin(world_p.x * 2.2 + world_p.z * 1.4 + macro * 5.0) * 0.025;
-			vec3 sand_tint = mix(vec3(0.74, 0.68, 0.58), vec3(1.12, 1.05, 0.92), biome);
+			vec3 sand_tint = mix(vec3(0.66, 0.60, 0.50), vec3(0.94, 0.86, 0.72), biome);
 			c = c * sand_tint * (0.94 + micro * 0.12 + ripple);
 		} else if (grass_w >= 0.995) {
 			c = texture(jungle_grass, uv_grass).rgb;
@@ -77,7 +77,7 @@ void fragment() {
 			vec3 deep_moss = vec3(0.62, 0.84, 0.56);
 			c *= mix(deep_moss, sunny, clamp(macro * 0.75 + micro * 0.35, 0.0, 1.0)) * mix(0.85, 1.08, lush);
 		} else {
-			vec3 sand_c = texture(sand_coral, uv_sand).rgb * mix(vec3(0.74, 0.68, 0.58), vec3(1.12, 1.05, 0.92), biome);
+			vec3 sand_c = texture(sand_coral, uv_sand).rgb * mix(vec3(0.66, 0.60, 0.50), vec3(0.94, 0.86, 0.72), biome);
 			vec3 grass_c = texture(jungle_grass, uv_grass).rgb * mix(vec3(0.64, 0.85, 0.56), vec3(1.08, 1.06, 0.78), macro);
 			// Rich sandy-soil border where beach meets tropical meadow
 			float edge_dirt = sin(grass_w * 3.14159) * 0.24;
