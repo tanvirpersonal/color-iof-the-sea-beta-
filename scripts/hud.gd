@@ -31,7 +31,7 @@ func set_prompt(text: String, usable: bool) -> void:
 	_usable = usable
 	_prompt_text = text
 	_icon = ""
-	for pair in [["wheel", "wheel"], ["sails", "sail"], ["anchor", "anchor"], ["chart", "map"], ["map table", "map"], ["ashore", "down"],
+	for pair in [["walk deck", "use"], ["wheel", "wheel"], ["sails", "sail"], ["anchor", "anchor"], ["chart", "map"], ["map table", "map"], ["ashore", "down"],
 			["row back", "boat"], ["chest", "chest"], ["search", "chest"], ["salvage", "chest"], ["haul", "chest"],
 			["bell", "coin"], ["harbour", "coin"], ["Gangway", "down"], ["Cannon", "cannon"], ["Deck Gun", "cannon"],
 			["leave gun", "cannon"], ["breach", "repair"], ["restock", "chest"],
@@ -408,8 +408,9 @@ func _draw() -> void:
 
 	# Bottom-center action icon + crisp readable prompt text pill!
 	if _icon != "" or _prompt_text != "":
-		var at := Vector2(size.x / 2.0, size.y - 74)
-		if _icon != "":
+		# On touch screens the USE button carries the icon and the slot bar sits at the bottom
+		var at := Vector2(size.x / 2.0, size.y - (100 if touch else 74))
+		if _icon != "" and not touch:
 			draw_circle(at, 32.0, Color(0.04, 0.07, 0.12, 0.68))
 			draw_arc(at, 32.0, 0, TAU, 36, Color(GOLD, 0.85 if _usable else 0.35), 2.0, true)
 			Icons.draw(self, _icon, at, 18.0, Color.WHITE if _usable else Color(1, 1, 1, 0.45))
@@ -417,7 +418,7 @@ func _draw() -> void:
 				_text(at + Vector2(0, 52), "E", 16, Color(1, 0.92, 0.72, 0.9), true)
 		if _prompt_text != "":
 			var pw := ThemeDB.fallback_font.get_string_size(_prompt_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 30.0
-			var py := at.y - 68.0 if _icon != "" else size.y - 58.0
+			var py := size.y - 124.0 if touch else (at.y - 68.0 if _icon != "" else size.y - 58.0)
 			_chip(Rect2(size.x / 2.0 - pw / 2.0, py, pw, 30), Color(0.06, 0.08, 0.12, 0.76))
 			_text(Vector2(size.x / 2.0, py + 21), _prompt_text, 15, Color(0.98, 0.94, 0.84), true)
 
