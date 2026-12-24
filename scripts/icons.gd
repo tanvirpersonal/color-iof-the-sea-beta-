@@ -12,6 +12,9 @@ static func draw(c: CanvasItem, name: String, p: Vector2, r: float, col := Color
 		"menu":
 			for y in [-0.6, 0.0, 0.6]:
 				line.call([Vector2(-0.8, y), Vector2(0.8, y)])
+		"more":
+			for x in [-0.65, 0.0, 0.65]:
+				c.draw_circle(p + Vector2(x, 0) * r, r * 0.2, col)
 		"close":
 			line.call([Vector2(-0.7, -0.7), Vector2(0.7, 0.7)])
 			line.call([Vector2(0.7, -0.7), Vector2(-0.7, 0.7)])
