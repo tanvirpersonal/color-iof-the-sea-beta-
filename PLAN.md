@@ -1,6 +1,6 @@
 # PLAN — Color of the Sea improvements
 
-**Progress: 57 of 57 done (100%)**
+**Progress: 59 of 59 done (100%)**
 
 | # | Task | File | Status |
 |---|---|---|---|
@@ -41,3 +41,5 @@
 | 55 | Softer, more natural rain drops | shaders/rain.gdshader | Done |
 | 56 | Rain drop size, speed and lifetime | scripts/weather.gd | Done |
 | 57 | Third-person cannon aiming with a sight and shot path | scripts/combat_naval.gd | Done |
+| 58 | Small white FIRE button | scripts/touch.gd | Done |
+| 59 | Remove the dotted shot path, keep the target sight | scripts/combat_naval.gd | Done |
