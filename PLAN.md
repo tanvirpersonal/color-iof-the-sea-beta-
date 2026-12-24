@@ -1,6 +1,6 @@
 # PLAN — Color of the Sea improvements
 
-**Progress: 59 of 59 done (100%)**
+**Progress: 60 of 60 done (100%)**
 
 | # | Task | File | Status |
 |---|---|---|---|
@@ -43,3 +43,4 @@
 | 57 | Third-person cannon aiming with a sight and shot path | scripts/combat_naval.gd | Done |
 | 58 | Small white FIRE button | scripts/touch.gd | Done |
 | 59 | Remove the dotted shot path, keep the target sight | scripts/combat_naval.gd | Done |
+| 60 | Cleaner touch layout with slot bar | scripts/icons.gd | Done |
