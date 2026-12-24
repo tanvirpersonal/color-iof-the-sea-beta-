@@ -34,7 +34,7 @@ func _slot(i: int) -> Rect2:
 
 # name -> rectangle
 func _buttons() -> Dictionary:
-	var w := size.x - 24.0 - (main._touch._safe_margins().y if main._touch else 0.0)  # clear of notches
+	var w: float = size.x - 24.0 - (main._touch._safe_margins().y if main._touch else 0.0)  # clear of notches
 	var h := size.y
 	return {
 		"PLACE": Rect2(w - 150, h - 250, 150, 120),
