@@ -257,7 +257,8 @@ func _process(delta: float) -> void:
 	_camera.step(delta, _ship.speed / maxf(_ship.max_speed, 1.0))
 	_update_captain(delta)
 	_combat_naval.update(delta, _time)
-	_combat_ground.update(delta)
+	if not bool(_kingdom.build_mode):
+		_combat_ground.update(delta)  # nobody fights while you build
 	_kingdom.update(delta, _time)
 	_adventure.update_spyglass(delta)
 	_islands.set_environment(Nature.wind_power, _wind_dir, Nature.light_dir(), _sun.light_color, Nature.night(), _horizon_col)
@@ -273,6 +274,8 @@ func _stand_at(station: String) -> void:
 
 func _update_captain(delta: float) -> void:
 	var input := Vector2(Input.get_axis("turn_left", "turn_right"), Input.get_axis("sail_up", "sail_down"))
+	if bool(_kingdom.build_mode):
+		input = Vector2.ZERO  # these keys move the view instead
 	if _ui.is_open():
 		input = Vector2.ZERO
 	_player.sprinting = Input.is_key_pressed(KEY_SHIFT)
@@ -459,7 +462,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if is_gunner:
 				_combat_naval.fire_manned_cannon()
 			elif _adventure.ashore and bool(_kingdom.build_mode):
-				_kingdom.place_current_blueprint()
+				pass  # the mouse drags the view; PLACE or Space builds
 			elif _station == "helm" and not _adventure.ashore and _camera.first_person:
 				_combat_naval.fire_broadside(_combat_naval.aimed_broadside_side(_ship, _camera))
 			elif (_adventure.ashore or _station == "") and _combat_ground.weapon != 0 and _camera.first_person:

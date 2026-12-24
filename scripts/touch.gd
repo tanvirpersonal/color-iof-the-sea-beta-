@@ -122,6 +122,9 @@ func _set_stick(value: Vector2) -> void:
 	queue_redraw()
 
 func _input(event: InputEvent) -> void:
+	if build_mode:
+		release()  # the build screen handles every finger
+		return
 	if event is InputEventScreenTouch:
 		var at: Vector2 = make_input_local(event).position
 		if not event.pressed:
@@ -185,6 +188,8 @@ func _draw() -> void:
 		Icons.draw(self, "close" if chart_open else icon, button[2], button[3] * 0.52,
 			Color(0.08, 0.1, 0.14) if fire else Color.WHITE)
 	if menu_open or chart_open:
+		return
+	if build_mode:
 		return
 	var margins := _safe_margins()
 	var origin := _stick_origin if _stick_finger >= 0 else Vector2(162.0 + margins.x, size.y - 162.0)

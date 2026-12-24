@@ -82,6 +82,10 @@ var _active_batteries: Array[Dictionary] = []
 var _guards: Array[Dictionary] = []
 var _tax_timer := 0.0
 var _next_gather := 0
+# Build mode is seen from a free camera that the player drags over the island
+var view_focus := Vector3.ZERO
+var view_yaw := 0.0
+var view_dist := 34.0
 
 # Shared lightweight PBR materials
 var _mat_stone := StandardMaterial3D.new()
@@ -355,6 +359,8 @@ func enter_build_mode(type_id := "") -> void:
 	if type_id != "" and CATALOG.has(type_id):
 		selected_type = type_id
 	build_mode = true
+	move_view(main._player.global_position)
+	view_yaw = main._camera.yaw()
 	main._camera.spyglass = false
 	_rebuild_ghost()
 	var spec: Dictionary = CATALOG[selected_type]
@@ -362,10 +368,58 @@ func enter_build_mode(type_id := "") -> void:
 		String(spec.name), cost_text(spec.cost)])
 
 func exit_build_mode() -> void:
+	if build_mode:
+		show_people(true)
+		(main._camera._camera as Camera3D).transform = Transform3D.IDENTITY
 	build_mode = false
 	if is_instance_valid(_ghost_holder):
 		_ghost_holder.queue_free()
 	_ghost_holder = null
+
+func _ground(x: float, z: float) -> float:
+	var isl: Dictionary = main._adventure.island
+	return maxf(main._islands.height(isl, x - float(isl.pos.x), z - float(isl.pos.z)), 0.0)
+
+func move_view(to: Vector3) -> void:
+	var isl: Dictionary = main._adventure.island
+	var rel := Vector2(to.x - isl.pos.x, to.z - isl.pos.z).limit_length(float(isl.radius) * 1.15)
+	view_focus = Vector3(isl.pos.x + rel.x, 0.0, isl.pos.z + rel.y)
+	view_focus.y = _ground(view_focus.x, view_focus.z)
+
+# Drag the land under the finger
+func pan(drag: Vector2) -> void:
+	var step := view_dist / 620.0
+	move_view(view_focus - Vector3(drag.x, 0.0, drag.y).rotated(Vector3.UP, view_yaw) * step)
+
+func zoom_view(factor: float) -> void:
+	view_dist = clampf(view_dist * factor, 14.0, 90.0)
+
+# Jump to the spot of ground under a tap
+func tap_view(screen: Vector2) -> void:
+	var cam: Camera3D = main._camera._camera
+	var from := cam.project_ray_origin(screen)
+	var dir := cam.project_ray_normal(screen)
+	for i in range(1, 400):
+		var p := from + dir * (i * 0.6)
+		if p.y <= _ground(p.x, p.z):
+			move_view(p)
+			return
+
+func apply_view() -> void:
+	var cam: Camera3D = main._camera._camera
+	var back := Vector3(0.0, 0.84, 0.55).rotated(Vector3.UP, view_yaw)
+	cam.global_position = view_focus + back * view_dist
+	cam.look_at(view_focus, Vector3.UP)
+
+# No captain, guards or raiders in the way while building
+func show_people(on: bool) -> void:
+	main._player.visible = on
+	for g in _guards:
+		if is_instance_valid(g.node):
+			(g.node as Node3D).visible = on
+	for r in main._combat_ground.raiders:
+		if is_instance_valid(r.node):
+			(r.node as Node3D).visible = on
 
 func select_structure(type_id: String) -> void:
 	if CATALOG.has(type_id) and type_id != selected_type:
@@ -463,7 +517,7 @@ func demolish_nearest_structure() -> bool:
 	if structs.is_empty():
 		main._ui.say("No structures built on this island yet.")
 		return false
-	var p_local: Vector3 = main._player.global_position - Vector3(isl.pos)
+	var p_local: Vector3 = (view_focus if build_mode else main._player.global_position) - Vector3(isl.pos)
 	var best_i := -1
 	var best_d := 14.0
 	for i in structs.size():
@@ -474,7 +528,7 @@ func demolish_nearest_structure() -> bool:
 			best_d = d
 			best_i = i
 	if best_i < 0:
-		main._ui.say("Walk closer to a structure (<14m) to dismantle it.")
+		main._ui.say("Move the marker closer to a structure to dismantle it.")
 		return false
 	var removed: Dictionary = structs[best_i]
 	var rtype := String(removed.get("type", "palisade_wall"))
@@ -501,16 +555,7 @@ func _update_ghost_pose() -> void:
 		return
 	var isl: Dictionary = main._adventure.island
 	var spec: Dictionary = CATALOG[selected_type]
-	var p_pos: Vector3 = main._player.global_position
-	var ray: Array = main._camera.aim_ray()
-	var dir: Vector3 = ray[1]
-	var flat := Vector3(dir.x, 0.0, dir.z)
-	if flat.length_squared() < 0.01:
-		flat = -main._player.global_basis.z
-		flat.y = 0.0
-	flat = flat.normalized()
-	var reach := 8.5 if float(spec.radius) > 4.0 else 6.5
-	var target := p_pos + flat * reach
+	var target := view_focus
 	# Snap cleanly to 2.0m modular fortress grid!
 	target.x = snappedf(target.x, SNAP_GRID)
 	target.z = snappedf(target.z, SNAP_GRID)
