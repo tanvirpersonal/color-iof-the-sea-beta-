@@ -64,7 +64,7 @@ func _buttons() -> Array:
 		[KEY_T, "TIME", Vector2(x0 - step * 6.0, 56), r_top],
 		[KEY_L if ashore else KEY_X, "LIGHT" if ashore else "ANCHOR", Vector2(w - 268, h - 88), 50.0],
 		[KEY_F, "SAIL", Vector2(w - 388, h - 88), 50.0],
-		[KEY_SPACE, "PLACE" if build_mode else "FIRE", Vector2(w - 112, h - 278 if can_use else h - 142), 68.0]]
+		[KEY_SPACE, "PLACE" if build_mode else "FIRE", Vector2(w - 112, h - 278 if can_use else h - 142), 46.0]]
 	if build_mode:
 		out.append([KEY_R, "ROT", Vector2(w - 246, h - 210), 48.0])
 		out.append([KEY_Z, "NEXT", Vector2(w - 360, h - 210), 46.0])
@@ -153,9 +153,12 @@ func _draw() -> void:
 		KEY_N: "repair", KEY_R: "swap", KEY_Z: "chest", KEY_B: "close",
 	}
 	for button in _buttons():
-		draw_circle(button[2], button[3], Color(0.02, 0.05, 0.1, 0.44))
-		draw_arc(button[2], button[3], 0, TAU, 32, Color(1, 0.85, 0.5, 0.82), 2.0)
-		Icons.draw(self, "close" if chart_open else icons[button[0]], button[2], button[3] * 0.52)
+		# The fire button is plain white with a dark icon
+		var fire: bool = button[0] == KEY_SPACE
+		draw_circle(button[2], button[3], Color(1, 1, 1, 0.92) if fire else Color(0.02, 0.05, 0.1, 0.44))
+		draw_arc(button[2], button[3], 0, TAU, 32, Color.WHITE if fire else Color(1, 0.85, 0.5, 0.82), 2.0)
+		Icons.draw(self, "close" if chart_open else icons[button[0]], button[2], button[3] * 0.52,
+			Color(0.08, 0.1, 0.14) if fire else Color.WHITE)
 	if menu_open or chart_open:
 		return
 	var margins := _safe_margins()
