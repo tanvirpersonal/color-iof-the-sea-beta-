@@ -40,6 +40,8 @@ void vertex() {
 	cam_dist = distance(world_p, CAMERA_POSITION_WORLD);
 }
 
+#include "res://shaders/season.gdshaderinc"
+
 void fragment() {
 	// Macro world-space variation breaks up tiling completely from both sea and shore!
 	float macro = vnoise(world_p.xz * 0.045);
@@ -140,4 +142,5 @@ void fragment() {
 	ALBEDO = c;
 	ROUGHNESS = mix(0.93 - rock_w * 0.08, 0.22, wet * (1.0 - rock_w * 0.35));
 	SPECULAR = mix(0.24, 0.65, wet);
+	ALBEDO = season_tint(ALBEDO, (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 }
