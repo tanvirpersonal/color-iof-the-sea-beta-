@@ -175,6 +175,9 @@ func on_flotsam_collected(id: String, _kind: String, message: String, gold: int,
 	var extra := ""
 	if heal > 0.0:
 		game.data.hp = minf(game.data.hp + heal, game.max_hull())
+		if main._kingdom:
+			main._kingdom.add_resources(6, 0, 2)
+			extra += " (+6 Wood, +2 Iron)"
 	if note != "":
 		game.data.stats["bottles"] = int(game.data.stats.get("bottles", 0)) + 1
 		if not game.data.notes.has(note):
@@ -387,6 +390,8 @@ func go_ashore() -> void:
 	_explore().start(island, game.data, landing, ground)
 	if main._combat_ground:
 		main._combat_ground.spawn_island_garrison(island)
+	if main._kingdom:
+		main._kingdom.spawn_friendly_guards(island)
 	if island.kind == "port":
 		main._ambience.bell()
 
@@ -417,6 +422,9 @@ func board() -> void:
 	_explore().stop()
 	if main._combat_ground:
 		main._combat_ground.clear_garrison()
+	if main._kingdom:
+		main._kingdom.exit_build_mode()
+		main._kingdom.clear_guards()
 	main._station = ""
 	var player = main._player
 	player.get_parent().remove_child(player)
@@ -435,6 +443,10 @@ func terrain(x: float, z: float) -> float:
 
 # Returns [prompt, callable] for whatever is in reach on land
 func land_action() -> Array:
+	if main._kingdom:
+		var k_act: Array = main._kingdom.nearby_kingdom_action()
+		if not k_act.is_empty():
+			return k_act
 	var p: Vector3 = main._player.position
 	var back := ["E: row back to the ship", board] if p.distance_to(landing) < 4.5 else []
 	if island.kind == "island":
@@ -591,6 +603,13 @@ func open_port() -> void:
 				main._ambience.coin()
 				main._ui.say("Magazine & medicine chest fully stocked!")
 			_refresh_port(), gold >= 30],
+		["Kingdom Building Supplies (+30 Wood, +20 Stone, +10 Iron) — 75 gold", func():
+			if game.spend(75):
+				if main._kingdom:
+					main._kingdom.add_resources(30, 20, 10)
+				main._ambience.coin()
+				main._ui.say("Loaded timber, cut stone & iron ingots aboard!")
+			_refresh_port(), gold >= 75],
 		["Shipyard & Hull Upgrades", open_shipyard, true],
 		["Swap Ship Model / Fleet (V)", open_ship_swap.bind(true), true],
 		["Sail & Hull Painter (Themes)", open_painter, true],
@@ -691,6 +710,7 @@ func open_log(from_port := false) -> void:
 		["Distance sailed: %.2f nautical miles   ·   Voyages completed: %d" % [nm, int(d.stats.get("voyages", 0))], null, false],
 		["Islands charted: %d   ·   Summits conquered: %d   ·   Treasure maps: %d" % [d.found.size(), d.summits.size(), d.maps.size()], null, false],
 		["Enemy ships sunk: %d   ·   Island raiders defeated: %d" % [int(d.stats.get("ships_sunk", 0)), int(d.stats.get("raiders_defeated", 0))], null, false],
+		["Kingdoms founded: %d   ·   Stronghold structures built: %d" % [(d.get("kingdoms", {}) as Dictionary).size(), int(d.stats.get("structures_built", 0))], null, false],
 		["Wildlife logged: %d   ·   Message bottles read: %d" % [d.wildlife.size(), int(d.stats.get("bottles", 0))], null, false],
 	]
 	if not d.relics.is_empty():
@@ -711,7 +731,8 @@ func open_chart(reset_view := true) -> void:
 	var places := {}
 	for data in nearby(4):
 		places[Game.key_text(data.key)] = data
-	var extra_ids: Array = game.data.found.keys() + game.data.maps + ([game.data.mission.key] if not game.data.mission.is_empty() else [])
+	var k_dict: Dictionary = game.data.get("kingdoms", {}) if game.data.get("kingdoms") is Dictionary else {}
+	var extra_ids: Array = game.data.found.keys() + game.data.maps + k_dict.keys() + ([game.data.mission.key] if not game.data.mission.is_empty() else [])
 	for id in extra_ids:
 		places[id] = main._islands.info(Game.text_key(id))
 	var mission_key: String = str(game.data.mission.get("key", ""))
@@ -721,9 +742,13 @@ func open_chart(reset_view := true) -> void:
 		if data.is_empty():
 			continue
 		var mapped: bool = game.data.maps.has(id)
+		var is_kingdom: bool = k_dict.has(id)
 		var is_mission: bool = (id == mission_key and mission_key != "")
-		var known: bool = mapped or is_mission or game.data.found.has(id) or data.kind == "port"
+		var known: bool = mapped or is_mission or is_kingdom or game.data.found.has(id) or data.kind == "port"
 		var note := ""
+		if is_kingdom:
+			var scnt := ((k_dict[id] as Dictionary).get("structures", []) as Array).size()
+			note += " ★ Kingdom (%d)" % scnt
 		if game.data.looted.has(id):
 			note += " (searched)"
 		if game.data.summits.has(id):
@@ -733,7 +758,7 @@ func open_chart(reset_view := true) -> void:
 		var to: Vector3 = data.pos - main._ship.position
 		var coast: PackedVector2Array = PackedVector2Array() if data.kind == "derelict" else main._islands.outline(data)
 		points.append({"at": Vector2(to.x, to.z), "name": data.name, "kind": data.kind, "known": known,
-			"mapped": mapped, "mission": is_mission, "note": note, "coast": coast})
+			"mapped": mapped, "mission": is_mission, "kingdom": is_kingdom, "note": note, "coast": coast})
 	main._ui.trail = game.data.trail
 	main._ui.ship_at = Vector2(main._ship.position.x, main._ship.position.z)
 	main._ui.show_chart(points, main._ship.heading, game.data.waypoint, reset_view)
@@ -751,6 +776,8 @@ func open_pause() -> void:
 			if not e.is_empty():
 				main._ambience.bell()
 				main._ui.say("Battle stations! %s sighted off the starboard bow!" % String(e.name)), not ashore],
+		["Pirate Kingdoms & Base Builder (B / N)", func():
+			main._kingdom.open_kingdom_menu(), true],
 		["Swap Ship Mode (V) — " + ShipModel.MODELS.get(cur_model, ShipModel.MODELS["galleon_16c"]).name, open_ship_swap.bind(false), true],
 		["Captain's Log & Relics (J)", open_log.bind(false), true],
 		["Sea Chart (M)", func(): open_chart(true), true],
@@ -760,6 +787,9 @@ func open_pause() -> void:
 			main._ui.close(), true],
 		["Graphics: " + Quality.NAMES[main.quality], open_graphics, true],
 		["Audio & Music", open_audio, true],
+		["Return to Title Screen", func():
+			save()
+			get_tree().change_scene_to_file("res://title.tscn"), true],
 		["New voyage (erases all progress)", confirm_new_voyage, true],
 	], "Gold %d  ·  Charted %d  ·  Relics %d  ·  Maps %d" % [int(d.gold), d.found.size(), d.relics.size(), d.maps.size()])
 
@@ -820,6 +850,6 @@ func confirm_new_voyage() -> void:
 	main._ui.menu("Erase all progress and start again?", [
 		["Yes, erase everything and start fresh", func():
 			game.erase()
-			get_tree().reload_current_scene(), true],
+			get_tree().change_scene_to_file("res://main.tscn"), true],
 		["Cancel", open_pause, true],
 	])

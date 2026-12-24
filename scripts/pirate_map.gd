@@ -202,13 +202,13 @@ static func draw(c: CanvasItem, size: Vector2, points: Array, heading: float, tr
 		var p: Vector2 = mid + (world_p - center_world) * scale
 		var inside := safe_draw.has_point(p)
 		if not inside:
-			# Only show clean directional border pips for key destinations (mapped X, Port, or Voyage) — never pile text!
-			if point.mapped or point.kind == "port" or point.get("mission", false):
+			# Only show clean directional border pips for key destinations (mapped X, Port, Kingdom, or Voyage)
+			if point.mapped or point.kind == "port" or point.get("mission", false) or point.get("kingdom", false):
 				var edge_p := mid + (p - mid).normalized() * minf(inner.size.x * 0.46, inner.size.y * 0.45)
 				edge_p = edge_p.clamp(inner.position + Vector2(18, 18), inner.end - Vector2(18, 18))
-				var pip_col := RED if (point.mapped or point.kind == "port") else BLUE
-				c.draw_circle(edge_p, 6.0, pip_col)
-				c.draw_arc(edge_p, 9.0, 0, TAU, 16, INK, 1.5, true)
+				var pip_col := Color(0.95, 0.76, 0.18) if point.get("kingdom", false) else (RED if (point.mapped or point.kind == "port") else BLUE)
+				c.draw_circle(edge_p, 6.5, pip_col)
+				c.draw_arc(edge_p, 9.5, 0, TAU, 16, INK, 1.5, true)
 			continue
 		if not point.known:
 			_text(c, p + Vector2(0, 9), "?", 26, Color(INK, 0.65), true)
@@ -217,7 +217,11 @@ static func draw(c: CanvasItem, size: Vector2, points: Array, heading: float, tr
 			_ghost(c, p)
 		else:
 			_island(c, p, point, scale)
-		if point.mapped:
+		if point.get("kingdom", false):
+			c.draw_arc(p, 15.0, 0, TAU, 28, Color(0.95, 0.74, 0.16), 3.2, true)
+			c.draw_circle(p + Vector2(0, -15), 5.0, RED)
+			c.draw_circle(p + Vector2(0, -15), 3.0, Color(1.0, 0.86, 0.28))
+		elif point.mapped:
 			for d in [Vector2(11, 11), Vector2(11, -11)]:
 				c.draw_line(p - d, p + d, RED, 5.0, true)
 		elif point.kind == "port":

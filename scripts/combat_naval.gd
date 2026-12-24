@@ -443,8 +443,10 @@ func _hit_enemy_ship(e: Dictionary, hit_pos: Vector3, prev_pos: Vector3) -> void
 		var g: Game = main._adventure.game
 		g.earn(140)
 		g.data.stats["ships_sunk"] = int(g.data.stats.get("ships_sunk", 0)) + 1
+		if main._kingdom:
+			main._kingdom.add_resources(16, 0, 8)
 		main._ambience.fanfare()
-		main._ui.say("Sunk the %s! (+140 gold — haul floating war plunder!)" % String(e.name))
+		main._ui.say("Sunk the %s! (+140 gold, +16 wood, +8 iron — haul war plunder!)" % String(e.name))
 		_spawn_loot_crate(eship.position)
 		main._adventure.save()
 
@@ -604,8 +606,10 @@ func _step_loot_crates(delta: float, time: float) -> void:
 			g.data["planks"] = mini(int(g.data.get("planks", 8)) + 3, 20)
 			g.data["ammo_rifle"] = mini(int(g.data.get("ammo_rifle", 18)) + 6, 36)
 			g.data.hp = minf(float(g.data.hp) + 25.0, g.max_hull())
+			if main._kingdom:
+				main._kingdom.add_resources(12, 6, 5)
 			main._ambience.coin()
-			main._ui.say("Hauled sunken war plunder! (+85 gold, +3 oak planks, +6 rifle shot)")
+			main._ui.say("Hauled sunken war plunder! (+85 gold, +12 wood, +6 stone, +5 iron, +3 planks)")
 			nd.queue_free()
 			loot_crates.remove_at(i)
 		i -= 1

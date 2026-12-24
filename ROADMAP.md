@@ -25,7 +25,7 @@ Build and balance core combat mechanics locally before layering network sync:
 
 ---
 
-## Phase 3 — Island Kingdom Base Building (`scripts/kingdom.gd`)
+## Phase 3 — Island Kingdom Base Building (`scripts/kingdom.gd`) *(Completed)*
 Turn conquered islands into living pirate strongholds where a crew lives together:
 1. **Claiming & Kingdom Territory:**
    - Plant a Crew Banner on an unclaimed island plateau to claim sovereignty (island name & faction flag appear on every player's Sea Chart).
@@ -55,4 +55,4 @@ Server-authoritative Godot 4 `ENetMultiplayerPeer` (LAN / Dedicated Server) + op
 ---
 
 ## Recommended Next Implementation Milestone
-Start with **Phase 3 (Island Kingdom Base Building — claiming territory, modular timber/stone fortifications, shore cannon batteries, docks & shared crew storage)**!
+Start with **Phase 4 (5-Player Multi-Crew Multiplayer & Island Conquest — `ENetMultiplayerPeer` networking, ship-local crew sync, and Captain Defeat / Surrender island takeover)**!

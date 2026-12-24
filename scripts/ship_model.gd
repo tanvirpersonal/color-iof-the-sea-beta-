@@ -255,6 +255,13 @@ func _sanitize_g16_materials(root_node: Node) -> void:
 					cache[mat] = dup
 				mi.set_surface_override_material(s, cache[mat])
 
+static func prewarm_scene(path: String, packed: PackedScene) -> void:
+	if packed == null:
+		return
+	if OS.has_feature("mobile") and _scene_cache.size() >= 1 and not _scene_cache.has(path):
+		_scene_cache.clear()
+	_scene_cache[path] = packed
+
 static func _load_ship_scene(path: String) -> PackedScene:
 	if not _scene_cache.has(path):
 		if OS.has_feature("mobile") and _scene_cache.size() >= 1:

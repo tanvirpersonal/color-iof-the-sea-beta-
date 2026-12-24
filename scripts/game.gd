@@ -14,7 +14,9 @@ const DEFAULTS := {
 	"upgrades": {"sails": 0, "hull": 0, "rudder": 0},
 	"found": {}, "looted": {}, "relics": [], "maps": [], "coins": {}, "summits": {}, "trail": [],
 	"mission": {}, "flotsam": {}, "notes": [], "wildlife": {}, "waypoint": [],
-	"stats": {"distance": 0.0, "voyages": 0, "bottles": 0, "ships_sunk": 0, "raiders_defeated": 0},
+	"stats": {"distance": 0.0, "voyages": 0, "bottles": 0, "ships_sunk": 0, "raiders_defeated": 0, "islands_claimed": 0, "structures_built": 0},
+	"resources": {"wood": 60, "stone": 40, "iron": 20},
+	"kingdoms": {},
 	"planks": 8, "bandages": 3, "ammo_rifle": 18, "weapon": 0, "player_hp": 100.0,
 	"hp": 100.0, "pos": [0.0, 0.0], "heading": 0.0, "sail": 0.0, "anchored": false, "weather": -1.0, "clock": 0.72}
 
@@ -29,7 +31,7 @@ func load_game() -> bool:
 	data = DEFAULTS.duplicate(true)
 	data.merge(parsed, true)
 	# Ensure nested dicts keep any newly added keys from DEFAULTS
-	for nested in ["upgrades", "stats"]:
+	for nested in ["upgrades", "stats", "resources"]:
 		var base: Dictionary = DEFAULTS[nested].duplicate(true)
 		if data.get(nested) is Dictionary:
 			base.merge(data[nested], true)

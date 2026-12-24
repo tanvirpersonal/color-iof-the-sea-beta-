@@ -42,6 +42,7 @@ var _lighthouse_beam_mat: ShaderMaterial
 var _lighthouse_light: OmniLight3D
 var _idols := {}  # id_str -> Node3D
 var _ghosts: Array[Node3D] = []
+var kingdom_hook := Callable()
 
 func _ready() -> void:
 	_noise.frequency = 0.013
@@ -362,6 +363,8 @@ func _make(key: Vector2i) -> Node3D:
 	_scatter(island, rng, drift_m, int(rv * 0.28 * few), Vector2(0.25, 1.35), Vector2(0.85, 1.45), 95.0, false, 0.0, -0.06)
 	_add_sea_stacks(island, rng, data)
 	_add_sight(island, data)
+	if kingdom_hook.is_valid():
+		kingdom_hook.call(island, data)
 	return island
 
 # The thing worth finding on an island — full Blender landmarks with lighting!

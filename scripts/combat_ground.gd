@@ -251,6 +251,8 @@ func _swing_cutlass() -> bool:
 				hit_any = true
 	if hit_any:
 		main._camera.add_shake(0.18)
+	elif main._adventure.ashore and main._kingdom:
+		main._kingdom.try_harvest_resources(p_pos + aim_fwd * 1.4, main._adventure.island)
 	return true
 
 func _fire_rifle() -> bool:
@@ -370,12 +372,17 @@ func _damage_raider(r: Dictionary, dmg: float, hit_pos: Vector3, knock: Vector3)
 		var g: Game = main._adventure.game
 		g.earn(reward)
 		g.data.stats["raiders_defeated"] = int(g.data.stats.get("raiders_defeated", 0)) + 1
+		if main._kingdom:
+			if is_cap:
+				main._kingdom.add_resources(15, 12, 8)
+			else:
+				main._kingdom.add_resources(6, 4, 2)
 		if is_cap:
 			var ikey := Game.key_text(main._adventure.island.key) if not main._adventure.island.is_empty() else ""
 			if ikey != "":
 				cleared_islands[ikey] = true
 			main._ambience.fanfare()
-			main._ui.say("Defeated %s! Island garrison broken (+%d gold)!" % [String(r.name), reward])
+			main._ui.say("Defeated %s! Island secured (+%d gold, +15 wood, +12 stone — press B to claim Kingdom!)" % [String(r.name), reward])
 		else:
 			main._ambience.coin()
 			main._ui.say("%s felled! (+%d gold)" % [String(r.name), reward])
@@ -407,6 +414,8 @@ func damage_player(amount: float, from_melee: bool, attacker := {}) -> void:
 func spawn_island_garrison(island: Dictionary) -> void:
 	clear_garrison()
 	if island.is_empty() or String(island.get("kind", "")) == "port":
+		return
+	if main._kingdom and bool(main._kingdom.is_claimed(island.key)):
 		return
 	var ikey := Game.key_text(island.key)
 	if cleared_islands.has(ikey):

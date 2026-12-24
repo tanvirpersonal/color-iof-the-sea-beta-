@@ -14,20 +14,26 @@ const BARREL_SCENE := preload("res://models/barrel.glb")
 static var _cache := {}
 static var _foliage_mats: Array[ShaderMaterial] = []
 static var _trunk_mats: Array[ShaderMaterial] = []
+static var _wip := {}
+static var _build_step := 0
+const TOTAL_BUILD_STEPS := 12
+
+static func is_built() -> bool:
+	return _build_step >= TOTAL_BUILD_STEPS and not _cache.is_empty()
 
 static func get_kit() -> Dictionary:
-	if _cache.is_empty():
-		_build_all()
+	while not is_built():
+		build_next_step()
 	return _cache
 
 static func foliage_materials() -> Array[ShaderMaterial]:
-	if _cache.is_empty():
-		_build_all()
+	while not is_built():
+		build_next_step()
 	return _foliage_mats
 
 static func wind_materials() -> Array[ShaderMaterial]:
-	if _cache.is_empty():
-		_build_all()
+	while not is_built():
+		build_next_step()
 	var all: Array[ShaderMaterial] = []
 	all.append_array(_foliage_mats)
 	all.append_array(_trunk_mats)
@@ -37,6 +43,8 @@ static func cleanup() -> void:
 	_cache.clear()
 	_foliage_mats.clear()
 	_trunk_mats.clear()
+	_wip.clear()
+	_build_step = 0
 
 static func _trunk_mat(tex: Texture2D, col: Color) -> ShaderMaterial:
 	var sm := ShaderMaterial.new()
@@ -46,66 +54,91 @@ static func _trunk_mat(tex: Texture2D, col: Color) -> ShaderMaterial:
 	_trunk_mats.append(sm)
 	return sm
 
-static func _build_all() -> void:
-	var bark_palm_tex := _make_palm_bark_tex()
-	var bark_jungle_tex := _make_jungle_bark_tex()
-	var frond_tex := _make_palm_frond_tex()
-	var canopy_tex := _make_canopy_cluster_tex()
-	var fern_tex := _make_fern_frond_tex()
-	var bush_tex := _make_hibiscus_tex()
-	var grass_tex := _make_grass_tex()
-	var rock_tex := load("res://assets/04_islands_environment/cliff_rock_albedo.png") as Texture2D
-
-	var mat_palm_bark := _trunk_mat(bark_palm_tex, Color(0.95, 0.90, 0.84))
-	var mat_jungle_bark := _trunk_mat(bark_jungle_tex, Color(0.88, 0.82, 0.76))
-	var mat_coconut := _trunk_mat(bark_palm_tex, Color(0.36, 0.25, 0.13))
-	var mat_frond := _foliage_mat(frond_tex, Color(1.0, 1.0, 1.0), 0.048, 0.022, 0.40)
-	var mat_canopy := _foliage_mat(canopy_tex, Color(1.0, 1.0, 1.0), 0.030, 0.018, 0.44)
-	var mat_fern := _foliage_mat(fern_tex, Color(1.0, 1.0, 1.0), 0.055, 0.024, 0.42)
-	var mat_bush := _foliage_mat(bush_tex, Color(1.0, 1.0, 1.0), 0.035, 0.016, 0.44)
-	var mat_grass := _foliage_mat(grass_tex, Color(1.0, 1.0, 1.0), 0.14, 0.045, 0.36)
-	var mat_palm_imp := _foliage_mat(_make_palm_impostor_tex(), Color(1.0, 1.0, 1.0), 0.0, 0.0, 0.42, 1.0)
-	var mat_tree_imp := _foliage_mat(_make_canopy_impostor_tex(), Color(1.0, 1.0, 1.0), 0.0, 0.0, 0.44, 1.0)
-
-	var mat_rock := StandardMaterial3D.new()
-	mat_rock.albedo_texture = rock_tex
-	mat_rock.vertex_color_use_as_albedo = true
-	mat_rock.uv1_triplanar = true
-	mat_rock.uv1_scale = Vector3(0.34, 0.34, 0.34)
-	mat_rock.roughness = 0.88
-
-	var mat_wood := StandardMaterial3D.new()
-	mat_wood.albedo_texture = bark_jungle_tex
-	mat_wood.vertex_color_use_as_albedo = true
-	mat_wood.roughness = 0.90
-
-	_cache["palm_tall"] = _make_palm(mat_palm_bark, mat_frond, mat_coconut, 10.6, 1.75, 16, 101)
-	_cache["palm_lean"] = _make_palm(mat_palm_bark, mat_frond, mat_coconut, 8.8, 3.35, 14, 202)
-	_cache["canopy_tree"] = _make_canopy_tree(mat_jungle_bark, mat_canopy, 8.2, 5.2, 5, 303)
-	_cache["tall_tree"] = _make_canopy_tree(mat_jungle_bark, mat_canopy, 11.4, 4.4, 6, 404)
-	# Ultra-cheap 4-triangle GTA 6-style distant tree impostor LODs (cut distant island tris by ~160x!)
-	_cache["palm_tall_imp"] = _make_impostor(mat_palm_imp, 8.6, 12.2, 1.1)
-	_cache["palm_lean_imp"] = _make_impostor(mat_palm_imp, 8.2, 10.6, 2.0)
-	_cache["canopy_tree_imp"] = _make_impostor(mat_tree_imp, 10.4, 10.4, 0.0)
-	_cache["tall_tree_imp"] = _make_impostor(mat_tree_imp, 9.6, 13.4, 0.0)
-	_cache["fern"] = _make_fern(mat_fern)
-	_cache["bush"] = _make_bush(mat_bush)
-	_cache["grass"] = _make_grass(mat_grass)
-	_cache["meadow_blade"] = _make_meadow_blade()
-	_cache["meadow_flower"] = _make_meadow_flower()
-	_cache["rock_crag"] = _make_rock(mat_rock, 1.35, 0.95, 1.25, 505, true)
-	_cache["sea_stack"] = _make_rock(mat_rock, 2.8, 5.2, 2.4, 606, false)
-	_cache["driftwood"] = _make_driftwood(mat_wood)
-	_cache["mat_pier_wood"] = _pbr(bark_jungle_tex, Color(0.56, 0.44, 0.32), 0.90)
-	_cache["mat_pier_dark"] = _pbr(bark_jungle_tex, Color(0.34, 0.26, 0.19), 0.92)
-	_cache["mat_rope"] = _pbr(null, Color(0.58, 0.47, 0.30), 0.95)
-	_cache["mat_brass"] = _pbr(null, Color(0.84, 0.66, 0.28), 0.32, 0.85)
-	var flame := StandardMaterial3D.new()
-	flame.albedo_color = Color(1.0, 0.86, 0.48)
-	flame.emission_enabled = true
-	flame.emission = Color(1.0, 0.72, 0.28)
-	flame.emission_energy_multiplier = 2.4
-	_cache["mat_flame"] = flame
+# Incremental non-blocking builder: advances 1 micro-step (~4-8ms) per frame during the Title/Loading screen!
+static func build_next_step() -> float:
+	if is_built():
+		return 1.0
+	match _build_step:
+		0:
+			_cache.clear()
+			_foliage_mats.clear()
+			_trunk_mats.clear()
+			_wip.clear()
+			_wip["bark_palm"] = _make_palm_bark_tex()
+		1:
+			_wip["bark_jungle"] = _make_jungle_bark_tex()
+		2:
+			_wip["frond"] = _make_palm_frond_tex()
+		3:
+			_wip["canopy"] = _make_canopy_cluster_tex()
+		4:
+			_wip["fern"] = _make_fern_frond_tex()
+			_wip["bush"] = _make_hibiscus_tex()
+			_wip["grass"] = _make_grass_tex()
+		5:
+			_wip["palm_imp"] = _make_palm_impostor_tex()
+		6:
+			_wip["tree_imp"] = _make_canopy_impostor_tex()
+		7:
+			var bark_palm_tex: Texture2D = _wip["bark_palm"]
+			var bark_jungle_tex: Texture2D = _wip["bark_jungle"]
+			var rock_tex := load("res://assets/04_islands_environment/cliff_rock_albedo.png") as Texture2D
+			_wip["mat_palm_bark"] = _trunk_mat(bark_palm_tex, Color(0.95, 0.90, 0.84))
+			_wip["mat_jungle_bark"] = _trunk_mat(bark_jungle_tex, Color(0.88, 0.82, 0.76))
+			_wip["mat_coconut"] = _trunk_mat(bark_palm_tex, Color(0.36, 0.25, 0.13))
+			_wip["mat_frond"] = _foliage_mat(_wip["frond"], Color.WHITE, 0.048, 0.022, 0.40)
+			_wip["mat_canopy"] = _foliage_mat(_wip["canopy"], Color.WHITE, 0.030, 0.018, 0.44)
+			_wip["mat_fern"] = _foliage_mat(_wip["fern"], Color.WHITE, 0.055, 0.024, 0.42)
+			_wip["mat_bush"] = _foliage_mat(_wip["bush"], Color.WHITE, 0.035, 0.016, 0.44)
+			_wip["mat_grass"] = _foliage_mat(_wip["grass"], Color.WHITE, 0.14, 0.045, 0.36)
+			_wip["mat_palm_imp"] = _foliage_mat(_wip["palm_imp"], Color.WHITE, 0.0, 0.0, 0.42, 1.0)
+			_wip["mat_tree_imp"] = _foliage_mat(_wip["tree_imp"], Color.WHITE, 0.0, 0.0, 0.44, 1.0)
+			var mat_rock := StandardMaterial3D.new()
+			mat_rock.albedo_texture = rock_tex
+			mat_rock.vertex_color_use_as_albedo = true
+			mat_rock.uv1_triplanar = true
+			mat_rock.uv1_scale = Vector3(0.34, 0.34, 0.34)
+			mat_rock.roughness = 0.88
+			_wip["mat_rock"] = mat_rock
+			var mat_wood := StandardMaterial3D.new()
+			mat_wood.albedo_texture = bark_jungle_tex
+			mat_wood.vertex_color_use_as_albedo = true
+			mat_wood.roughness = 0.90
+			_wip["mat_wood"] = mat_wood
+		8:
+			_cache["palm_tall"] = _make_palm(_wip["mat_palm_bark"], _wip["mat_frond"], _wip["mat_coconut"], 10.6, 1.75, 16, 101)
+			_cache["palm_lean"] = _make_palm(_wip["mat_palm_bark"], _wip["mat_frond"], _wip["mat_coconut"], 8.8, 3.35, 14, 202)
+		9:
+			_cache["canopy_tree"] = _make_canopy_tree(_wip["mat_jungle_bark"], _wip["mat_canopy"], 8.2, 5.2, 5, 303)
+			_cache["tall_tree"] = _make_canopy_tree(_wip["mat_jungle_bark"], _wip["mat_canopy"], 11.4, 4.4, 6, 404)
+		10:
+			_cache["palm_tall_imp"] = _make_impostor(_wip["mat_palm_imp"], 8.6, 12.2, 1.1)
+			_cache["palm_lean_imp"] = _make_impostor(_wip["mat_palm_imp"], 8.2, 10.6, 2.0)
+			_cache["canopy_tree_imp"] = _make_impostor(_wip["mat_tree_imp"], 10.4, 10.4, 0.0)
+			_cache["tall_tree_imp"] = _make_impostor(_wip["mat_tree_imp"], 9.6, 13.4, 0.0)
+			_cache["fern"] = _make_fern(_wip["mat_fern"])
+			_cache["bush"] = _make_bush(_wip["mat_bush"])
+			_cache["grass"] = _make_grass(_wip["mat_grass"])
+			_cache["meadow_blade"] = _make_meadow_blade()
+			_cache["meadow_flower"] = _make_meadow_flower()
+		11:
+			var bark_jungle_tex: Texture2D = _wip["bark_jungle"]
+			_cache["rock_crag"] = _make_rock(_wip["mat_rock"], 1.35, 0.95, 1.25, 505, true)
+			_cache["sea_stack"] = _make_rock(_wip["mat_rock"], 2.8, 5.2, 2.4, 606, false)
+			_cache["driftwood"] = _make_driftwood(_wip["mat_wood"])
+			_cache["mat_pier_wood"] = _pbr(bark_jungle_tex, Color(0.56, 0.44, 0.32), 0.90)
+			_cache["mat_pier_dark"] = _pbr(bark_jungle_tex, Color(0.34, 0.26, 0.19), 0.92)
+			_cache["mat_rope"] = _pbr(null, Color(0.58, 0.47, 0.30), 0.95)
+			_cache["mat_brass"] = _pbr(null, Color(0.84, 0.66, 0.28), 0.32, 0.85)
+			var flame := StandardMaterial3D.new()
+			flame.albedo_color = Color(1.0, 0.86, 0.48)
+			flame.emission_enabled = true
+			flame.emission = Color(1.0, 0.72, 0.28)
+			flame.emission_energy_multiplier = 2.4
+			_cache["mat_flame"] = flame
+			_wip.clear()
+	_build_step += 1
+	return clampf(float(_build_step) / float(TOTAL_BUILD_STEPS), 0.0, 1.0)
 
 static func _pbr(tex: Texture2D, col: Color, rough: float, metal := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()

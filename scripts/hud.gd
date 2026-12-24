@@ -34,7 +34,8 @@ func set_prompt(text: String, usable: bool) -> void:
 	for pair in [["wheel", "wheel"], ["sails", "sail"], ["anchor", "anchor"], ["chart", "map"], ["map table", "map"], ["ashore", "down"],
 			["row back", "boat"], ["chest", "chest"], ["search", "chest"], ["salvage", "chest"], ["haul", "chest"],
 			["bell", "coin"], ["harbour", "coin"], ["Gangway", "down"], ["Cannon", "cannon"], ["Deck Gun", "cannon"],
-			["leave gun", "cannon"], ["breach", "repair"], ["restock", "chest"]]:
+			["leave gun", "cannon"], ["breach", "repair"], ["restock", "chest"],
+			["Vault", "chest"], ["Kingdom", "star"], ["Build:", "repair"]]:
 		if text.contains(pair[0]):
 			_icon = pair[1]
 			break
@@ -162,6 +163,8 @@ func _minimap(mid: Vector2, ship, places: Array, target: Dictionary, has_custom:
 			land.append(mid + rel + c * (r / RANGE) * 0.65)
 		draw_colored_polygon(shore, Color(0.82, 0.74, 0.5))
 		draw_colored_polygon(land, Color(0.27, 0.5, 0.22))
+		if main._kingdom and bool(main._kingdom.is_claimed(data.key)):
+			Icons.draw(self, "star", mid + rel, 6.0, Color(1.0, 0.86, 0.26))
 	# Hostile Corsair Raider ships on minimap (crimson hull triangles!)
 	if main._combat_naval:
 		for e in main._combat_naval.enemies:
@@ -205,12 +208,19 @@ func _tag(mid: Vector2, ship, target: Dictionary, kind_label: String, is_custom:
 
 func _key_hints() -> void:
 	var rows: Array
-	if main._adventure.ashore:
+	if main._adventure.ashore and main._kingdom and bool(main._kingdom.build_mode):
+		rows = [
+			["Space / Click", "Place 3D Structure"],
+			["R / Z", "Rotate 45° / Next Type"],
+			["N", "Open Blueprint Catalog"],
+			["B / Esc", "Exit Build Mode"],
+		]
+	elif main._adventure.ashore:
 		rows = [
 			["W A S D", "Walk  (Shift: Sprint)"],
 			["1 / 2 / 3", "Cutlass / Rifle / Heal"],
-			["Space / G", "Attack / Aim-Parry"],
-			["C / E / M", "1st-Person / Use / Map"],
+			["B / N", "Build Base / Kingdom"],
+			["Space / E / M", "Attack / Use / Map"],
 		]
 	elif main._station == "cannon":
 		rows = [
@@ -371,6 +381,9 @@ func _draw() -> void:
 	var badge_y := 102.0 if touch else 66.0
 	if main._adventure.ashore and not main._adventure.island.is_empty():
 		var isl_name: String = main._adventure.island.name
+		if main._kingdom and bool(main._kingdom.is_claimed(main._adventure.island.key)):
+			var kd_info: Dictionary = main._kingdom.kingdom_for(main._adventure.island.key)
+			isl_name = "★ " + String(kd_info.get("name", isl_name))
 		var exp_status: String = main._adventure.explore_status()
 		var header := "%s  —  %s" % [isl_name, exp_status]
 		if main._camera.first_person:
@@ -456,6 +469,24 @@ func _draw_combat_hud(ship, game: Game, spy_b: float) -> void:
 		_chip(Rect2(24, y_cursor - 8, 248, 26))
 		Icons.draw(self, "cannon", Vector2(40, y_cursor + 5), 10.0, GOLD)
 		_text(Vector2(56, y_cursor + 10), b_line, 13, Color(0.95, 0.90, 0.76))
+		y_cursor += 32.0
+
+	# 4B. Kingdom Building Resources & Blueprint Status Pill when ashore!
+	var kg = main._kingdom
+	if kg != null and main._adventure.ashore and not main._adventure.island.is_empty():
+		if bool(kg.build_mode) or bool(kg.is_claimed(main._adventure.island.key)):
+			var res: Dictionary = kg.res_dict()
+			var r_line := "Wood %d  ·  Stone %d  ·  Iron %d" % [int(res.get("wood", 0)), int(res.get("stone", 0)), int(res.get("iron", 0))]
+			_chip(Rect2(24, y_cursor - 8, 246, 26))
+			Icons.draw(self, "repair", Vector2(40, y_cursor + 5), 9.5, GOLD)
+			_text(Vector2(56, y_cursor + 10), r_line, 13, Color(0.95, 0.92, 0.80))
+			y_cursor += 30.0
+			if bool(kg.build_mode):
+				var b_ok: bool = bool(kg.preview_valid) and bool(kg.can_afford(kg.CATALOG[kg.selected_type].cost))
+				var b_col := Color(0.35, 0.95, 0.55) if b_ok else RED
+				var st_txt := "READY TO PLACE" if b_ok else String(kg.preview_reason)
+				_chip(Rect2(24, y_cursor - 8, 266, 26), Color(0.06, 0.10, 0.08, 0.85), b_col)
+				_text(Vector2(36, y_cursor + 10), st_txt.left(34), 13, b_col)
 
 	# 5. Aiming Crosshair for Cannon Gunport Sight or Flintlock Iron-Sights
 	if spy_b < 0.1:
