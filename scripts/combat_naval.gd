@@ -7,6 +7,8 @@ const MUZZLE_SPEED := 92.0
 const CANNON_RELOAD := 3.0
 const BROADSIDE_RELOAD := 4.6
 const MAX_ENEMIES := 2
+const PORT_POS := Vector2(265.0, -185.0)
+const SANCTUARY := 520.0  # the starting waters lie about 320m from port, so keep a wide margin
 
 var main: Node
 var manned_idx := -1  # -1 = not manning individual gun, 0..N-1 = manning ship.model.cannons[manned_idx]
@@ -580,9 +582,7 @@ func _step_enemies(delta: float, time: float) -> void:
 	_spawn_timer -= delta
 	if _spawn_timer <= 0.0:
 		_spawn_timer = 11.0
-		var port_pos := Vector2(265.0, -185.0)
-		var dist_from_port := Vector2(pship.position.x - port_pos.x, pship.position.z - port_pos.y).length()
-		if enemies.size() < MAX_ENEMIES and not main._adventure.ashore and dist_from_port > 330.0:
+		if enemies.size() < MAX_ENEMIES and not main._adventure.ashore and not _in_sanctuary(pship.position):
 			var spawned := spawn_raider_near(_rng.randf_range(240.0, 360.0), _rng.randf_range(-1.4, 1.4))
 			if not spawned.is_empty():
 				main._ui.say("Black sails on the horizon — %s spotted!" % String(spawned.name))
@@ -628,7 +628,10 @@ func _steer_enemy_ai(e: Dictionary, eship, pship, dist: float, delta: float) -> 
 	var to_player := Vector2(pship.position.x - eship.position.x, pship.position.z - eship.position.z)
 	var bearing := atan2(-to_player.x, -to_player.y)
 	var desired_heading := bearing
-	if dist < 155.0 and not main._adventure.ashore and not pship.sinking:
+	var sheltered := _in_sanctuary(pship.position)
+	if sheltered:
+		desired_heading = bearing + PI  # raiders break off under the harbour guns
+	elif dist < 155.0 and not main._adventure.ashore and not pship.sinking:
 		# Turn perpendicular to bring broadside cannons to bear!
 		var port_broad := bearing - PI * 0.5
 		var stbd_broad := bearing + PI * 0.5
@@ -657,7 +660,7 @@ func _steer_enemy_ai(e: Dictionary, eship, pship, dist: float, delta: float) -> 
 
 	# Fire broadside when player ship is within 195m and lined up off Port or Starboard beam
 	e["reload"] = maxf(float(e.reload) - delta, 0.0)
-	if float(e.reload) <= 0.0 and dist < 195.0 and not main._adventure.ashore and not pship.sinking:
+	if float(e.reload) <= 0.0 and dist < 195.0 and not sheltered and not main._adventure.ashore and not pship.sinking:
 		var ship_right := Vector2(cos(eship.heading), -sin(eship.heading))
 		var dir2 := to_player.normalized()
 		var dot_r := dir2.dot(ship_right)
@@ -723,6 +726,7 @@ func _step_loot_crates(delta: float, time: float) -> void:
 func _rescue_player_to_port_haven() -> void:
 	var pship = main._ship
 	var g: Game = main._adventure.game
+	_clear_hostiles()
 	pship.reset_damage_state()
 	pship.position = Vector3(135.0, 0.0, -110.0)
 	pship.heading = -0.92
@@ -735,6 +739,22 @@ func _rescue_player_to_port_haven() -> void:
 	main._station = "helm"
 	main._ui.say("Rescued to Port Haven anchorage — ship refitted and ready to sail!")
 	main._adventure.save()
+
+func _in_sanctuary(pos: Vector3) -> bool:
+	return Vector2(pos.x, pos.z).distance_to(PORT_POS) < SANCTUARY
+
+# A rescued ship must not be followed into port by the raiders that sank it
+func _clear_hostiles() -> void:
+	for e in enemies:
+		if is_instance_valid(e.ship):
+			e.ship.queue_free()
+	enemies.clear()
+	salvo_queue.clear()
+	for b in balls:
+		if is_instance_valid(b.node):
+			b.node.queue_free()
+	balls.clear()
+	_spawn_timer = 30.0
 
 func _step_effects(delta: float) -> void:
 	var i := effects.size() - 1

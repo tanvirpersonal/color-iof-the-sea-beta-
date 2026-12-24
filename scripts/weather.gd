@@ -96,15 +96,10 @@ func is_auto() -> bool:
 func target() -> float:
 	return _target
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	if not event.is_pressed():
-		return
-	var pick: String = {KEY_1: "Clear", KEY_2: "Rain", KEY_3: "Storm", KEY_4: "Fog"}.get(event.physical_keycode, "")
-	if pick:
-		_auto = false
-		_enter(pick)
-	elif event.physical_keycode == KEY_0:
-		_auto = true
+# main.gd decides when a number key means weather and when it means a weapon
+func pick(name: String) -> void:
+	_auto = false
+	_enter(name)
 
 func _roll_night_fog(delta: float) -> void:
 	if not _auto or Nature.night() < 0.6:

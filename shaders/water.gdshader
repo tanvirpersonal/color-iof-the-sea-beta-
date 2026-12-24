@@ -3,6 +3,7 @@ render_mode cull_disabled, ambient_light_disabled, specular_schlick_ggx;
 
 uniform vec4 waves[6];
 uniform vec4 islands[8]; // xy = island center xz, z = radius, w = 1 if active
+uniform sampler2D coast_map : filter_linear, repeat_enable; // waterline radius by angle, one row per island
 uniform vec4 ship_hull = vec4(0.0); // x = half_beam, y = bow_len, z = stern_len, w = 1 if active
 uniform int water_quality = 2; // 0 = fast mobile, 1 = balanced, 2 = full
 uniform float wave_time = 0.0;
@@ -125,10 +126,11 @@ void fragment() {
 		}
 		if (islands[i].w > 0.5) {
 			vec2 idiff = uv - islands[i].xy;
-			float reach = islands[i].z * 1.25 + 68.0;
+			float reach = islands[i].z * 1.5 + 68.0;
 			float d2 = dot(idiff, idiff);
 			if (d2 < reach * reach) {
-				float edge_d = sqrt(d2) - islands[i].z * 0.96 + coast_wobble * 0.35;
+				float coast = textureLod(coast_map, vec2(atan(idiff.y, idiff.x) / TAU, (float(i) + 0.5) / 8.0), 0.0).r;
+				float edge_d = sqrt(d2) - coast + coast_wobble * 0.15;
 				float s_band = 1.0 - smoothstep(-8.0, 46.0 + islands[i].z * 0.22, edge_d);
 				shallow = max(shallow, s_band);
 				float beach_edge = (1.0 - smoothstep(-3.0, 4.5, abs(edge_d))) * smoothstep(0.32, 0.68, fine_foam + 0.15);
@@ -179,5 +181,5 @@ void fragment() {
 		float bio = night * (foam * smoothstep(0.50, 0.78, noise) + shallow * 0.16 * smoothstep(0.55, 0.82, fine_foam));
 		glow = vec3(0.02, 0.32, 0.42) * bio;
 	}
-	EMISSION = sky * fresnel * (1.0 - foam * 0.85) + water * mix(0.55, 0.20, night) + foam * (horizon_color * 0.36 + flash * 0.32) + glitter + glow;
+	EMISSION = sky * fresnel * (1.0 - foam * 0.85) + water * mix(0.55, 0.42, night) + vec3(0.003, 0.010, 0.022) * night * (1.0 - storm * 0.5) + foam * (horizon_color * 0.36 + flash * 0.32) + glitter + glow;
 }

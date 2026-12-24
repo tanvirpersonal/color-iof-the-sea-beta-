@@ -173,6 +173,44 @@ func nearest_water_islands(ship_pos: Vector3) -> PackedVector4Array:
 			out.append(Vector4.ZERO)
 	return out
 
+const COAST_STEPS := 64
+var _coasts := {}  # island key -> distance to the waterline in every direction
+var _coast_img := Image.create(COAST_STEPS, 8, false, Image.FORMAT_RH)
+var _coast_tex := ImageTexture.create_from_image(_coast_img)
+var _coast_rows: Array = []
+
+func _coastline(data: Dictionary) -> PackedFloat32Array:
+	if not _coasts.has(data.key):
+		var out := PackedFloat32Array()
+		for i in COAST_STEPS:
+			var a := (float(i) + 0.5) / COAST_STEPS * TAU
+			var r: float = data.radius * 1.5
+			while r > 0.0 and height(data, cos(a) * r, sin(a) * r) < 0.0:
+				r -= 2.0
+			out.append(r + 1.0)
+		_coasts[data.key] = out
+	return _coasts[data.key]
+
+# One row per island, in the same order as nearest_water_islands()
+func coast_map(ship_pos: Vector3) -> ImageTexture:
+	var list := []
+	for island in _cells.values():
+		if island != null and island.has_meta("radius"):
+			var d := Vector2(island.position.x - ship_pos.x, island.position.z - ship_pos.z).length()
+			list.append([d, island.get_meta("info")])
+	list.sort_custom(func(a, b): return a[0] < b[0])
+	var rows := []
+	for i in mini(8, list.size()):
+		rows.append(list[i][1].key)
+	if rows != _coast_rows:
+		_coast_rows = rows
+		for row in rows.size():
+			var coast := _coastline(list[row][1])
+			for i in COAST_STEPS:
+				_coast_img.set_pixel(i, row, Color(coast[i], 0, 0))
+		_coast_tex.update(_coast_img)
+	return _coast_tex
+
 # Stops the ship from running over land. Returns the speed of a crash, or 0.
 func collide(ship: Node3D) -> float:
 	var forward := Vector3(-sin(ship.heading), 0, -cos(ship.heading))

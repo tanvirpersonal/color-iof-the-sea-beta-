@@ -47,8 +47,8 @@ func setup(owner_node: Node) -> void:
 
 	_grass_mat.shader = preload("res://shaders/meadow_grass.gdshader")
 	_grass_mat.set_shader_parameter("trail", _trail_tex)
-	_grass_mat.set_shader_parameter("base_color", Color("#2a6825"))
-	_grass_mat.set_shader_parameter("tip_color", Color("#a6d84e"))
+	_grass_mat.set_shader_parameter("base_color", Color("#24551f"))
+	_grass_mat.set_shader_parameter("tip_color", Color("#7dac3e"))
 	_grass_mat.set_shader_parameter("near_dist", NEAR)
 	_grass_mat.set_shader_parameter("far_dist", FAR)
 	_grass_mat.set_shader_parameter("far_density", FAR_DENSITY)
@@ -75,7 +75,7 @@ func _build_blade_mesh() -> ArrayMesh:
 		st.set_uv(Vector2(1.0, 1.0))
 		st.add_vertex(root + side)
 		st.set_uv(Vector2(0.5, 0.0))
-		st.add_vertex(root * 1.9 + Vector3(0.0, 0.78 if i % 2 == 0 else 0.56, 0.0))
+		st.add_vertex(root * 1.9 + Vector3(0.0, 0.46 if i % 2 == 0 else 0.32, 0.0))
 	return st.commit()
 
 func clear_chunks() -> void:
@@ -104,8 +104,8 @@ func update(delta: float, cam_pos: Vector3, player_pos: Vector3, ashore: bool, i
 
 	# Keep Stylized Meadow palette responsive to day/sunset/night & wind
 	var day_tint := Color.WHITE.lerp(Color(0.32, 0.44, 0.66), night)
-	_grass_mat.set_shader_parameter("base_color", Color("#2a6825") * day_tint)
-	_grass_mat.set_shader_parameter("tip_color", Color("#a6d84e") * day_tint)
+	_grass_mat.set_shader_parameter("base_color", Color("#24551f") * day_tint)
+	_grass_mat.set_shader_parameter("tip_color", Color("#7dac3e") * day_tint)
 	_grass_mat.set_shader_parameter("wind_power", wind_power)
 	_grass_mat.set_shader_parameter("actor_pos", player_pos)
 	_grass_mat.set_shader_parameter("trail_center", _trail_origin)
@@ -180,7 +180,7 @@ func _make_chunk(cell: Vector2i, island: Dictionary) -> Dictionary:
 		grass_xforms.append(Transform3D(b, Vector3(wx - centre.x, y - 0.03, wz - centre.z)))
 		if i % 22 == 0 and y > 1.75:
 			var fb := Basis.IDENTITY.scaled(Vector3.ONE * rng.randf_range(0.75, 1.35))
-			flower_xforms.append(Transform3D(fb, Vector3(wx - centre.x, y + 0.54 * sc, wz - centre.z)))
+			flower_xforms.append(Transform3D(fb, Vector3(wx - centre.x, y + 0.32 * sc, wz - centre.z)))
 
 	if grass_xforms.is_empty():
 		return {"node": null, "flower_node": null, "mm": null, "rect": rect}

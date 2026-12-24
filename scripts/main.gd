@@ -239,6 +239,7 @@ func _process(delta: float) -> void:
 	_islands.update(_ship.position)
 	_islands.animate(delta, _time, _weather.storm, _adventure.game.data.looted)
 	_water_mat.set_shader_parameter("islands", _islands.nearest_water_islands(_ship.position))
+	_water_mat.set_shader_parameter("coast_map", _islands.coast_map(_ship.position))
 	var nearby_places := _adventure.nearby(1)
 	_wildlife.update(delta, _time, _ship, nearby_places, _weather.storm)
 	_flotsam.update(delta, _time, _ship, _islands, _adventure.game.data.flotsam)
@@ -550,6 +551,11 @@ func _press(key: int) -> void:
 		_action.call()
 	elif key == KEY_SPACE:
 		_fire_or_attack()
+	elif key in [KEY_1, KEY_2, KEY_3] and _station == "helm" and not _adventure.ashore:
+		# At the wheel there is no hand weapon to draw, so these pick the weather
+		_weather.pick({KEY_1: "Clear", KEY_2: "Rain", KEY_3: "Storm"}[key])
+	elif key == KEY_4:
+		_weather.pick("Fog")
 	elif key == KEY_1:
 		_combat_ground.equip(1)
 	elif key == KEY_2:
@@ -569,8 +575,11 @@ func _press(key: int) -> void:
 		_ship.sail = 0.0 if _ship.sail > 0.05 else 1.0
 	elif key == KEY_X:
 		_toggle_anchor()
-	elif key == KEY_0 and _touch:
-		_weather.cycle()
+	elif key == KEY_0:
+		if _touch:
+			_weather.cycle()
+		else:
+			_weather.release()
 
 func _setup_input() -> void:
 	var keys := {
@@ -650,10 +659,10 @@ func _update_look(storm: float, flash: float) -> void:
 	_sky_mat.set_shader_parameter("mist", _weather.fog)
 	_sky_mat.set_shader_parameter("rainbow", _weather.rainbow * (1.0 - night))
 	_env.ambient_light_color = zenith.lerp(Color.WHITE, 0.45).lerp(Color(0.3, 0.42, 0.7), night)
-	_env.ambient_light_energy = lerpf(lerpf(0.7, 0.55, night), 0.4, storm) + flash
+	_env.ambient_light_energy = lerpf(lerpf(0.7, 0.95, night), 0.4, storm) + flash
 	_sun.look_at_from_position(dir * 10.0, Vector3.ZERO)
 	_sun.light_color = light
-	_sun.light_energy = lerpf(lerpf(1.3, 0.4, night), 0.1, storm) * (1.0 - 0.4 * _weather.cloud * _weather.cloud - 0.3 * _weather.fog) + flash * 2.0
+	_sun.light_energy = lerpf(lerpf(1.3, 0.65, night), 0.1, storm) * (1.0 - 0.4 * _weather.cloud * _weather.cloud - 0.3 * _weather.fog) + flash * 2.0
 
 func _noise(frequency: float, as_normal: bool) -> NoiseTexture2D:
 	var noise := FastNoiseLite.new()
