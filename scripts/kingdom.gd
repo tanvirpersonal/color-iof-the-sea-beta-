@@ -392,7 +392,7 @@ func pan(drag: Vector2) -> void:
 	move_view(view_focus - Vector3(drag.x, 0.0, drag.y).rotated(Vector3.UP, view_yaw) * step)
 
 func zoom_view(factor: float) -> void:
-	view_dist = clampf(view_dist * factor, 14.0, 90.0)
+	view_dist = clampf(view_dist * factor, 18.0, 125.0)
 
 # Jump to the spot of ground under a tap
 func tap_view(screen: Vector2) -> void:
@@ -407,7 +407,8 @@ func tap_view(screen: Vector2) -> void:
 
 func apply_view() -> void:
 	var cam: Camera3D = main._camera._camera
-	var back := Vector3(0.0, 0.84, 0.55).rotated(Vector3.UP, view_yaw)
+	# Strategic island overview: steep, readable isometric angle rather than a captain-follow view.
+	var back := Vector3(0.0, 0.91, 0.414).rotated(Vector3.UP, view_yaw)
 	cam.global_position = view_focus + back * view_dist
 	cam.look_at(view_focus, Vector3.UP)
 

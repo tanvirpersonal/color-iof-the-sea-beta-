@@ -2,6 +2,9 @@
 
 A relaxed pirate sailing adventure made with Godot 4 (4.2 or newer). Sail, explore, chart islands, spot sea life, and find treasure. No combat.
 
+## Pirate Kingdom Builder
+On a claimed wild island, open the Kingdom menu and choose a blueprint. Build Mode uses a high strategic island overview (no captain/player avatar), a visible 2m snap grid, green/red placement preview, 45° rotation, resource costs, and confirm/cancel controls. Drag to pan, pinch or mouse wheel to zoom, tap the ground to move the placement marker, **R** rotates, **Space/Enter** confirms, and **Esc/B** cancels. The build palette includes walls, gates, towers, coastal cannons, crew houses, the Captain's Keep, docks, and the shared vault.
+
 ## Cannon mode
 At the wheel, press **P** (or **CANNON**) to take a gun on the side you are looking at. Drag to aim, **Space** or **FIRE** shoots, **O** (or **SIDE**) crosses to the other broadside. The ship still steers and sets sail while you man the gun. **P** (or **HELM**) returns to the wheel.
 
