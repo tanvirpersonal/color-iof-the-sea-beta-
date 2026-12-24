@@ -145,6 +145,113 @@ func aimed_broadside_side(ship, cam) -> int:
 func broadside_reload_left(side: int) -> float:
 	return main._ship.port_reload if side < 0 else main._ship.stbd_reload
 
+# --- Third-person aiming: look at the sea and the guns are laid on that spot ---
+
+const AIM_SCREEN_HEIGHT := 0.27  # the aim spot sits above the ship on screen
+const MAX_RANGE := 260.0
+const TRAVERSE := 0.42
+
+var _sight: Control
+var _path := PackedVector2Array()
+var _sight_colour := Color.WHITE
+
+func _third_person_aim() -> bool:
+	return main._station == "helm" and not main._adventure.ashore and not main._camera.first_person and not main._camera.spyglass
+
+# Where the line of sight through the aim spot meets the sea
+func aim_point() -> Vector3:
+	var cam: Camera3D = main._camera._camera
+	var view := cam.get_viewport().get_visible_rect().size
+	var spot := Vector2(view.x * 0.5, view.y * AIM_SCREEN_HEIGHT)
+	var from := cam.project_ray_origin(spot)
+	var dir := cam.project_ray_normal(spot)
+	var ship: Vector3 = main._ship.position
+	var flat := Vector2(dir.x, dir.z).normalized()
+	var hit := Vector2(from.x, from.z) + flat * MAX_RANGE * 2.0
+	if dir.y < -0.005:
+		var t := from.y / -dir.y
+		hit = Vector2(from.x + dir.x * t, from.z + dir.z * t)
+	var off := hit - Vector2(ship.x, ship.z)
+	if off.dot(flat) < 0.0:
+		off = flat * 25.0
+	off = off.normalized() * clampf(off.length(), 25.0, MAX_RANGE)
+	return Vector3(ship.x + off.x, 1.2, ship.z + off.y)
+
+# Elevation (x) and traverse (y) that carry a ball from this gun to the target
+func _lay_gun(ship, c: Dictionary, target: Vector3) -> Vector2:
+	var muzzle: Vector3 = ship.body.to_global(c.muzzle_local)
+	var ship_vel: Vector3 = Vector3(-sin(ship.heading), 0.0, -cos(ship.heading)) * float(ship.speed)
+	var aim := target
+	var elev := 0.0
+	var v2 := MUZZLE_SPEED * MUZZLE_SPEED
+	for pass_ in 3:  # allow for the speed the ship lends the ball
+		var d := maxf(Vector2(aim.x - muzzle.x, aim.z - muzzle.z).length(), 1.0)
+		var root_ := v2 * v2 - GRAVITY * (GRAVITY * d * d + 2.0 * (aim.y - muzzle.y) * v2)
+		elev = clampf(atan((v2 - sqrt(maxf(root_, 0.0))) / (GRAVITY * d)), -0.2, 0.34)
+		aim = target - ship_vel * (d / (MUZZLE_SPEED * cos(elev)))
+	var local: Vector3 = ship.body.global_basis.orthonormalized().inverse() * (aim - muzzle)
+	var base_yaw := PI * 0.5 if float(c.side) < 0.0 else -PI * 0.5
+	var yaw := wrapf(atan2(-local.x, -local.z) - base_yaw, -PI, PI)
+	return Vector2(elev, clampf(yaw, -TRAVERSE, TRAVERSE))
+
+# The sight is drawn on the screen, so masts and waves can never hide it
+func _build_marker() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	_sight = Control.new()
+	_sight.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_sight.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sight.draw.connect(_draw_sight)
+	layer.add_child(_sight)
+
+func _draw_sight() -> void:
+	if _path.size() < 2:
+		return
+	for i in range(1, _path.size() - 1):
+		_sight.draw_circle(_path[i], 4.5, Color(0, 0, 0, _sight_colour.a * 0.5))
+		_sight.draw_circle(_path[i], 3.0, _sight_colour)
+	var end := _path[_path.size() - 1]
+	for pass_ in [[Color(0, 0, 0, _sight_colour.a * 0.6), 7.0], [_sight_colour, 3.5]]:
+		_sight.draw_arc(end, 24.0, 0, TAU, 32, pass_[0], pass_[1], true)
+		for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+			_sight.draw_line(end + d * 16.0, end + d * 36.0, pass_[0], pass_[1], true)
+
+# Sight and dotted shot path, shown while an enemy is within reach
+func _update_marker() -> void:
+	if _sight == null:
+		_build_marker()
+	var ship = main._ship
+	var threat := false
+	for e in enemies:
+		if is_instance_valid(e.ship) and not e.ship.sinking and e.ship.position.distance_to(ship.position) < MAX_RANGE + 60.0:
+			threat = true
+	_path.clear()
+	_sight.visible = threat and _third_person_aim() and not main._ui.is_open()
+	if not _sight.visible:
+		return
+	var side := aimed_broadside_side(ship, main._camera)
+	var target := aim_point()
+	var right := Vector3(cos(ship.heading), 0.0, -sin(ship.heading)) * float(side)
+	var off := Vector3(target.x - ship.position.x, 0.0, target.z - ship.position.z)
+	var swing := right.signed_angle_to(off, Vector3.UP)
+	var in_arc := absf(swing) <= TRAVERSE
+	if not in_arc:  # show where the balls will really go
+		off = right.rotated(Vector3.UP, clampf(swing, -TRAVERSE, TRAVERSE)) * off.length()
+		target = Vector3(ship.position.x + off.x, target.y, ship.position.z + off.z)
+	_sight_colour = Color(1.0, 0.85, 0.3, 0.95) if in_arc else Color(1.0, 0.3, 0.2, 0.9)
+	if broadside_reload_left(side) > 0.05:
+		_sight_colour.a = 0.45
+	var cam: Camera3D = main._camera._camera
+	var start: Vector3 = ship.position + right * 4.0 + Vector3(0, 3.5, 0)
+	var time_ := off.length() / MUZZLE_SPEED
+	for i in 13:
+		var k := i / 12.0
+		var p := start.lerp(target, k)
+		p.y += 0.5 * GRAVITY * time_ * time_ * k * (1.0 - k)
+		if not cam.is_position_behind(p):
+			_path.append(cam.unproject_position(p))
+	_sight.queue_redraw()
+
 # Captain's helm broadside order: ripples a staggered volley down all ready guns on Port or Starboard!
 func fire_broadside(side: int, pitch_override := -99.0) -> bool:
 	var ship = main._ship
@@ -172,6 +279,7 @@ func fire_broadside(side: int, pitch_override := -99.0) -> bool:
 			"yaw_jitter": _rng.randf_range(-0.035, 0.035),
 			"delay": delay,
 			"is_player": true,
+			"target": aim_point() if _third_person_aim() and pitch_override < -10.0 else null,
 		})
 		delay += 0.07
 		fired_any = true
@@ -335,6 +443,7 @@ func update(delta: float, time: float) -> void:
 	_step_effects(delta)
 	_step_enemies(delta, time)
 	_step_loot_crates(delta, time)
+	_update_marker()
 
 	# Flood emergency check on player ship
 	var pship = main._ship
@@ -356,7 +465,13 @@ func _step_salvo_queue(delta: float) -> void:
 					var c: Dictionary = s_node.model.cannons[idx]
 					var side_sign := float(c.side)
 					var base_yaw := PI * 0.5 if side_sign < 0.0 else -PI * 0.5
-					var ldir := -Basis.from_euler(Vector3(float(item.elev), base_yaw + float(item.yaw_jitter), 0.0), EULER_ORDER_YXZ).z.normalized()
+					var elev := float(item.elev)
+					var yaw := float(item.yaw_jitter)
+					if item.get("target") != null:
+						var lay := _lay_gun(s_node, c, item.target)
+						elev = lay.x + _rng.randf_range(-0.006, 0.006)
+						yaw = lay.y + float(item.yaw_jitter) * 0.35
+					var ldir := -Basis.from_euler(Vector3(elev, base_yaw + yaw, 0.0), EULER_ORDER_YXZ).z.normalized()
 					var wdir: Vector3 = (s_node.body.global_basis.orthonormalized() * ldir).normalized()
 					var mpos: Vector3 = s_node.body.to_global(c.muzzle_local)
 					s_node.model.trigger_cannon_recoil(idx, BROADSIDE_RELOAD)
