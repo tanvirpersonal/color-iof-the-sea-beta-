@@ -487,7 +487,7 @@ func _build_view_gun() -> void:
 	var brass := Color(0.55, 0.40, 0.16)
 	# Tipped up a little, breech near the eye and muzzle out ahead
 	var barrel := Node3D.new()
-	barrel.position = Vector3(0, -0.72, -1.5)
+	barrel.position = Vector3(0, -1.04, -1.5)  # low, so the target stays in view
 	barrel.rotation_degrees.x = -84.0
 	_view_gun.add_child(barrel)
 	MeshKit.add(barrel, MeshKit.cylinder(0.17, 0.3, 1.9, 20), iron, Vector3.ZERO)
@@ -495,7 +495,7 @@ func _build_view_gun() -> void:
 		MeshKit.add(barrel, MeshKit.cylinder(band[1], band[1], 0.09, 20), brass if band[0] > 0.8 else iron.lightened(0.08), Vector3(0, band[0], 0))
 	MeshKit.add(barrel, MeshKit.cylinder(0.11, 0.11, 0.02, 16), Color.BLACK, Vector3(0, 0.96, 0))
 	for side in [-1.0, 1.0]:  # the wooden cheeks of the carriage
-		MeshKit.add(_view_gun, MeshKit.box(Vector3(0.14, 0.26, 0.9)), Color(0.24, 0.12, 0.05), Vector3(0.4 * side, -0.95, -1.05))
+		MeshKit.add(_view_gun, MeshKit.box(Vector3(0.14, 0.26, 0.9)), Color(0.24, 0.12, 0.05), Vector3(0.4 * side, -1.27, -1.05))
 
 # Straight from the wheel to a gun and back, without walking the deck
 func toggle_cannon_mode() -> void:
