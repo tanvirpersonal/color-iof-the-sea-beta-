@@ -1,6 +1,6 @@
 # PLAN — Color of the Sea improvements
 
-**Progress: 62 of 62 done (100%)**
+**Progress: 63 of 63 done (100%)**
 
 | # | Task | File | Status |
 |---|---|---|---|
@@ -46,3 +46,4 @@
 | 60 | Cleaner touch layout with slot bar | scripts/icons.gd | Done |
 | 61 | Cleaner touch layout with slot bar | scripts/touch.gd | Done |
 | 62 | Cleaner touch layout with slot bar | scripts/main.gd | Done |
+| 63 | Cleaner touch layout with slot bar | scripts/hud.gd | Done |
