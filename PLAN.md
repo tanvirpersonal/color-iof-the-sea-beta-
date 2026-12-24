@@ -1,6 +1,6 @@
 # PLAN — Color of the Sea improvements
 
-**Progress: 66 of 66 done (100%)**
+**Progress: 67 of 67 done (100%)**
 
 | # | Task | File | Status |
 |---|---|---|---|
@@ -50,3 +50,4 @@
 | 64 | Autumn and snow island climates | shaders/season.gdshaderinc | Done |
 | 65 | Autumn and snow island climates | shaders/island.gdshader | Done |
 | 66 | Autumn and snow island climates | shaders/foliage.gdshader | Done |
+| 67 | Autumn and snow island climates | shaders/meadow_grass.gdshader | Done |
