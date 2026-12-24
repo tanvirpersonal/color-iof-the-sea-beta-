@@ -312,6 +312,9 @@ func _draw_spyglass() -> void:
 			draw_line(Vector2(box.position.x + 14, box.end.y - 5), Vector2(box.position.x + 14 + (box.size.x - 28) * prog, box.end.y - 5), GOLD, 3.0)
 
 func _draw() -> void:
+	# Building has its own screen; keep this one out of its way
+	if main != null and main._kingdom != null and bool(main._kingdom.build_mode):
+		return
 	if main == null:
 		return
 	var menu_up: bool = main._ui.is_open()

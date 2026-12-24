@@ -91,6 +91,9 @@ func _ready() -> void:
 	add_child(_kingdom)
 	_kingdom.setup(self)
 	_islands.kingdom_hook = _kingdom.on_island_spawned
+	var build_ui := preload("res://scripts/build_ui.gd").new()
+	build_ui.main = self
+	_ui.add_child(build_ui)
 	_player.stepped.connect(_ambience.footstep)
 	_wildlife.whale_breached.connect(func(_pos): _ambience.whale_call())
 	_flotsam.collected.connect(_adventure.on_flotsam_collected)
@@ -448,7 +451,7 @@ func _toggle_anchor() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if _ui.is_open():
 		return
-	if event is InputEventMouseButton:
+	if event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION:
 		if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 			var is_gunner: bool = _station == "cannon" and bool(_combat_naval.is_manning_cannon()) and not _adventure.ashore
 			if (_camera.first_person or is_gunner) and not _ui.touch and DisplayServer.get_name() != "headless":

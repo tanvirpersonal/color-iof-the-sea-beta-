@@ -48,6 +48,8 @@ func _safe_margins() -> Vector2:
 func _buttons() -> Array:
 	if menu_open:
 		return []
+	if build_mode:
+		return []  # the build screen has its own buttons; the joystick and look stay
 	var margins := _safe_margins()
 	var w := size.x - margins.y
 	var h := size.y
@@ -62,6 +64,8 @@ func _buttons() -> Array:
 		var tools := [[KEY_C, "1ST"], [KEY_Q, "SPY"], [KEY_N if ashore else KEY_V, "BUILD" if ashore else "SWAP"], [KEY_0, "SKY"], [KEY_T, "TIME"]]
 		for i in tools.size():
 			out.append([tools[i][0], tools[i][1], Vector2(size.x * 0.5 + (i - 2) * 72.0, 114), 28.0])
+	if ashore:
+		out.append([KEY_B, "BUILD", Vector2(w - 188, h - 150), 44.0])
 	# Thumb cluster, bottom right
 	if can_use:
 		out.append([KEY_E, "USE", Vector2(w - 86, h - 96), 52.0])
@@ -170,7 +174,7 @@ func _draw() -> void:
 		KEY_ESCAPE: "menu", KEY_M: "map", KEY_C: "eye", KEY_Q: "spyglass", KEY_V: "swap", KEY_0: "cloud",
 		KEY_T: "moon", KEY_X: "anchor", KEY_L: "lantern", KEY_F: "sail", KEY_E: "use",
 		KEY_SPACE: fire_icon, KEY_K: "rifle" if weapon == 1 else "sword", KEY_G: "aim", KEY_H: "heart",
-		KEY_P: "wheel" if combat_mode == "cannon" else "cannon", KEY_O: "swap", KEY_N: "repair", KEY_R: "swap", KEY_Z: "chest", KEY_B: "close", TOOLS: "more",
+		KEY_P: "wheel" if combat_mode == "cannon" else "cannon", KEY_O: "swap", KEY_N: "repair", KEY_R: "swap", KEY_Z: "chest", KEY_B: "repair", TOOLS: "more",
 	}
 	for button in _buttons():
 		# The fire button is plain white with a dark icon

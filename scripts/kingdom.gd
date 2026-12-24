@@ -81,6 +81,7 @@ var _active_gates: Array[Dictionary] = []
 var _active_batteries: Array[Dictionary] = []
 var _guards: Array[Dictionary] = []
 var _tax_timer := 0.0
+var _next_gather := 0
 
 # Shared lightweight PBR materials
 var _mat_stone := StandardMaterial3D.new()
@@ -366,6 +367,27 @@ func exit_build_mode() -> void:
 		_ghost_holder.queue_free()
 	_ghost_holder = null
 
+func select_structure(type_id: String) -> void:
+	if CATALOG.has(type_id) and type_id != selected_type:
+		selected_type = type_id
+		if build_mode:
+			_rebuild_ghost()
+		main._ambience.spyglass_click(true)
+
+# Chop and quarry where you stand; a short wait between swings
+func gather() -> bool:
+	if not main._adventure.ashore or main._adventure.island.is_empty():
+		return false
+	var now := Time.get_ticks_msec()
+	if now < _next_gather:
+		return false
+	_next_gather = now + 1500
+	add_resources(5, 3, 1, "Gathered")
+	main._ambience.wood_impact()
+	main._camera.add_shake(0.1)
+	main._adventure.save()
+	return true
+
 func cycle_selected_structure(dir := 1) -> void:
 	var idx := ORDER.find(selected_type)
 	idx = posmod(idx + dir, ORDER.size())
@@ -575,7 +597,8 @@ func open_kingdom_menu() -> void:
 			["Establish your crew's Kingdom here to build walls, towers, coastal cannons, houses & docks!", null, false],
 			["⚑  Claim %s & Plant Sovereign Banner (%s)" % [String(isl.name), cost_text(c_cost)], func():
 				if claim_current_island():
-					open_kingdom_menu(), can_afford(c_cost)],
+					main._ui.close()
+					enter_build_mode(), can_afford(c_cost)],
 		], sub)
 		return
 
