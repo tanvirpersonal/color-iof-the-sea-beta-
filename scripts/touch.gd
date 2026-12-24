@@ -22,6 +22,10 @@ var _stick := Vector2.ZERO
 var _look := {}  # finger -> position
 var _prev_state := []
 
+const TOOLS := -100  # not a key: opens the tool bar
+var tools_open := false
+var use_icon := ""  # what the USE button does right now
+
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -49,39 +53,40 @@ func _buttons() -> Array:
 	var h := size.y
 	if chart_open:
 		return [[KEY_M, "CLOSE", Vector2(w - 86, 76), 56.0]]
-	# Compact spacing automatically adapts on narrower 16:9 phones so top buttons never collide with HUD chips
-	var avail := maxf(w - 490.0, 420.0)
-	var step := clampf(avail / 7.0, 68.0, 88.0)
-	var r_top := clampf(step * 0.46, 31.0, 40.0)
-	var x0 := w - r_top - 18.0
+	# Top right: only menu, map and a toggle for the rest
 	var out := [
-		[KEY_ESCAPE, "MENU", Vector2(x0, 56), r_top],
-		[KEY_M, "MAP", Vector2(x0 - step, 56), r_top],
-		[KEY_C, "1ST", Vector2(x0 - step * 2.0, 56), r_top],
-		[KEY_Q, "SPY", Vector2(x0 - step * 3.0, 56), r_top],
-		[KEY_N if ashore else KEY_V, "BUILD" if ashore else "SWAP", Vector2(x0 - step * 4.0, 56), r_top],
-		[KEY_0, "SKY", Vector2(x0 - step * 5.0, 56), r_top],
-		[KEY_T, "TIME", Vector2(x0 - step * 6.0, 56), r_top],
-		[KEY_L if ashore else KEY_X, "LIGHT" if ashore else "ANCHOR", Vector2(w - 268, h - 88), 50.0],
-		[KEY_F, "SAIL", Vector2(w - 388, h - 88), 50.0],
-		[KEY_SPACE, "PLACE" if build_mode else "FIRE", Vector2(w - 112, h - 278 if can_use else h - 142), 46.0]]
-	if build_mode:
-		out.append([KEY_R, "ROT", Vector2(w - 246, h - 210), 48.0])
-		out.append([KEY_Z, "NEXT", Vector2(w - 360, h - 210), 46.0])
-		out.append([KEY_B, "DONE", Vector2(w - 246, h - 322), 48.0])
-	elif combat_mode == "walk" or ashore:
-		out.append([KEY_K, "WEAP", Vector2(w - 246, h - 210), 48.0])
-		out.append([KEY_H, "HEAL", Vector2(w - 360, h - 210), 46.0])
-		if weapon != 0:
-			out.append([KEY_G, "AIM", Vector2(w - 246, h - 322), 48.0])
+		[KEY_ESCAPE, "MENU", Vector2(w - 46, 46), 30.0],
+		[KEY_M, "MAP", Vector2(w - 116, 46), 30.0],
+		[TOOLS, "TOOLS", Vector2(w - 186, 46), 30.0]]
+	if tools_open:  # a slim bar, like a weapon selector
+		var tools := [[KEY_C, "1ST"], [KEY_Q, "SPY"], [KEY_N if ashore else KEY_V, "BUILD" if ashore else "SWAP"], [KEY_0, "SKY"], [KEY_T, "TIME"]]
+		for i in tools.size():
+			out.append([tools[i][0], tools[i][1], Vector2(size.x * 0.5 + (i - 2) * 72.0, 114), 28.0])
+	# Thumb cluster, bottom right
 	if can_use:
-		out.append([KEY_E, "USE", Vector2(w - 112, h - 132), 70.0])
+		out.append([KEY_E, "USE", Vector2(w - 86, h - 96), 52.0])
+	out.append([KEY_SPACE, "PLACE" if build_mode else "FIRE", Vector2(w - 82, h - 218), 42.0])
+	out.append([KEY_L if ashore else KEY_X, "LIGHT" if ashore else "ANCHOR", Vector2(w - 188, h - 62), 34.0])
+	if not ashore:
+		out.append([KEY_F, "SAIL", Vector2(w - 264, h - 62), 34.0])
+	# Slot bar, bottom centre
+	var slots := []
+	if build_mode:
+		slots = [[KEY_R, "ROT"], [KEY_Z, "NEXT"], [KEY_B, "DONE"]]
+	elif combat_mode == "walk" or ashore:
+		slots = [[KEY_K, "WEAP"], [KEY_H, "HEAL"]]
+		if weapon != 0:
+			slots.append([KEY_G, "AIM"])
+	for i in slots.size():
+		out.append([slots[i][0], slots[i][1], Vector2(size.x * 0.5 + (i - (slots.size() - 1) * 0.5) * 74.0, h - 44), 30.0])
 	return out
 
 func _process(_delta: float) -> void:
 	if menu_open or chart_open:
 		release()
-	var st := [can_use, menu_open, chart_open, ashore, build_mode, combat_mode, weapon, _stick_finger, _stick]
+	if menu_open or chart_open:
+		tools_open = false
+	var st := [can_use, menu_open, chart_open, ashore, build_mode, combat_mode, weapon, _stick_finger, _stick, tools_open, use_icon]
 	if st != _prev_state:
 		_prev_state = st
 		queue_redraw()
@@ -116,7 +121,12 @@ func _input(event: InputEvent) -> void:
 			return
 		for button in _buttons():
 			if at.distance_to(button[2]) <= button[3] * 1.12:
-				pressed.emit(button[0])
+				if button[0] == TOOLS:
+					tools_open = not tools_open
+				else:
+					tools_open = false
+					pressed.emit(button[0])
+				queue_redraw()
 				return
 		if menu_open or chart_open:
 			return
@@ -145,19 +155,22 @@ func _input(event: InputEvent) -> void:
 						break
 
 func _draw() -> void:
+	if tools_open:  # backing strip behind the tool bar
+		draw_rect(Rect2(size.x * 0.5 - 184, 80, 368, 68), Color(0.02, 0.05, 0.1, 0.55))
 	var fire_icon := "repair" if build_mode else ("cannon" if combat_mode in ["helm", "cannon"] else ("rifle" if weapon == 2 else "sword"))
 	var icons := {
 		KEY_ESCAPE: "menu", KEY_M: "map", KEY_C: "eye", KEY_Q: "spyglass", KEY_V: "swap", KEY_0: "cloud",
 		KEY_T: "moon", KEY_X: "anchor", KEY_L: "lantern", KEY_F: "sail", KEY_E: "use",
 		KEY_SPACE: fire_icon, KEY_K: "rifle" if weapon == 1 else "sword", KEY_G: "aim", KEY_H: "heart",
-		KEY_N: "repair", KEY_R: "swap", KEY_Z: "chest", KEY_B: "close",
+		KEY_N: "repair", KEY_R: "swap", KEY_Z: "chest", KEY_B: "close", TOOLS: "more",
 	}
 	for button in _buttons():
 		# The fire button is plain white with a dark icon
 		var fire: bool = button[0] == KEY_SPACE
 		draw_circle(button[2], button[3], Color(1, 1, 1, 0.92) if fire else Color(0.02, 0.05, 0.1, 0.44))
 		draw_arc(button[2], button[3], 0, TAU, 32, Color.WHITE if fire else Color(1, 0.85, 0.5, 0.82), 2.0)
-		Icons.draw(self, "close" if chart_open else icons[button[0]], button[2], button[3] * 0.52,
+		var icon: String = use_icon if button[0] == KEY_E and use_icon != "" else icons[button[0]]
+		Icons.draw(self, "close" if chart_open else icon, button[2], button[3] * 0.52,
 			Color(0.08, 0.1, 0.14) if fire else Color.WHITE)
 	if menu_open or chart_open:
 		return
