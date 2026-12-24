@@ -51,6 +51,8 @@ void vertex() {
 	}
 }
 
+#include "res://shaders/season.gdshaderinc"
+
 void fragment() {
 	// Stylized Meadow camera-near leaf dissolve: never block 1st-person combat aim under low boughs!
 	if (is_impostor < 0.5 && length(VERTEX) < 0.88) {
@@ -85,4 +87,5 @@ void fragment() {
 	BACKLIGHT = col * vec3(0.32, 0.42, 0.18) * (1.0 + sss * 1.4);
 	// Stylized Meadow soft leaf ambient self-illumination + golden sun subsurface glow
 	EMISSION = col * (0.075 * (1.0 - night * 0.8)) + col * sun_color * sss * (0.24 * (1.0 - is_impostor * 0.55));
+	ALBEDO = season_tint(ALBEDO, (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 }
