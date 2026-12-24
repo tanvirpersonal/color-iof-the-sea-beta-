@@ -189,20 +189,20 @@ func set_density(share: float) -> void:
 func _setup_rain() -> void:
 	_rain_mat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
 	_rain_mat.emission_box_extents = Vector3(45, 4, 45)
-	_rain_mat.spread = 2.0
-	_rain_mat.initial_velocity_min = 38.0
-	_rain_mat.initial_velocity_max = 48.0
+	_rain_mat.spread = 4.0
+	_rain_mat.initial_velocity_min = 26.0
+	_rain_mat.initial_velocity_max = 40.0
 	_rain_mat.gravity = Vector3.ZERO
 	_rain_mat.particle_flag_align_y = true
 	var drop := QuadMesh.new()
-	drop.size = Vector2(0.035, 0.9)
+	drop.size = Vector2(0.022, 1.0)
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://shaders/rain.gdshader")
 	drop.material = mat
 	_rain.process_material = _rain_mat
 	_rain.draw_pass_1 = drop
 	_rain.amount = 8000
-	_rain.lifetime = 0.7
+	_rain.lifetime = 0.85
 	_rain.local_coords = false
 	_rain.visibility_aabb = AABB(Vector3(-80, -50, -80), Vector3(160, 70, 160))
 	_rain.emitting = false
