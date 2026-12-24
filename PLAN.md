@@ -1,6 +1,6 @@
 # PLAN — Color of the Sea improvements
 
-**Progress: 63 of 63 done (100%)**
+**Progress: 64 of 64 done (100%)**
 
 | # | Task | File | Status |
 |---|---|---|---|
@@ -47,3 +47,4 @@
 | 61 | Cleaner touch layout with slot bar | scripts/touch.gd | Done |
 | 62 | Cleaner touch layout with slot bar | scripts/main.gd | Done |
 | 63 | Cleaner touch layout with slot bar | scripts/hud.gd | Done |
+| 64 | Autumn and snow island climates | shaders/season.gdshaderinc | Done |
