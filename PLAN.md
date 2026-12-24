@@ -1,6 +1,6 @@
 # PLAN — Color of the Sea improvements
 
-**Progress: 60 of 60 done (100%)**
+**Progress: 61 of 61 done (100%)**
 
 | # | Task | File | Status |
 |---|---|---|---|
@@ -44,3 +44,4 @@
 | 58 | Small white FIRE button | scripts/touch.gd | Done |
 | 59 | Remove the dotted shot path, keep the target sight | scripts/combat_naval.gd | Done |
 | 60 | Cleaner touch layout with slot bar | scripts/icons.gd | Done |
+| 61 | Cleaner touch layout with slot bar | scripts/touch.gd | Done |
