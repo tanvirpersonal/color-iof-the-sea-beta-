@@ -205,18 +205,15 @@ func _build_marker() -> void:
 	layer.add_child(_sight)
 
 func _draw_sight() -> void:
-	if _path.size() < 2:
+	if _path.is_empty():
 		return
-	for i in range(1, _path.size() - 1):
-		_sight.draw_circle(_path[i], 4.5, Color(0, 0, 0, _sight_colour.a * 0.5))
-		_sight.draw_circle(_path[i], 3.0, _sight_colour)
 	var end := _path[_path.size() - 1]
 	for pass_ in [[Color(0, 0, 0, _sight_colour.a * 0.6), 7.0], [_sight_colour, 3.5]]:
 		_sight.draw_arc(end, 24.0, 0, TAU, 32, pass_[0], pass_[1], true)
 		for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 			_sight.draw_line(end + d * 16.0, end + d * 36.0, pass_[0], pass_[1], true)
 
-# Sight and dotted shot path, shown while an enemy is within reach
+# Target sight, shown while an enemy is within reach
 func _update_marker() -> void:
 	if _sight == null:
 		_build_marker()
@@ -242,14 +239,8 @@ func _update_marker() -> void:
 	if broadside_reload_left(side) > 0.05:
 		_sight_colour.a = 0.45
 	var cam: Camera3D = main._camera._camera
-	var start: Vector3 = ship.position + right * 4.0 + Vector3(0, 3.5, 0)
-	var time_ := off.length() / MUZZLE_SPEED
-	for i in 13:
-		var k := i / 12.0
-		var p := start.lerp(target, k)
-		p.y += 0.5 * GRAVITY * time_ * time_ * k * (1.0 - k)
-		if not cam.is_position_behind(p):
-			_path.append(cam.unproject_position(p))
+	if not cam.is_position_behind(target):
+		_path.append(cam.unproject_position(target))
 	_sight.queue_redraw()
 
 # Captain's helm broadside order: ripples a staggered volley down all ready guns on Port or Starboard!
