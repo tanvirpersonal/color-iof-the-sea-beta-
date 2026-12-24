@@ -1,6 +1,6 @@
 # PLAN — Color of the Sea improvements
 
-**Progress: 54 of 54 done (100%)**
+**Progress: 54 of 56 done (96%)**
 
 | # | Task | File | Status |
 |---|---|---|---|
@@ -38,3 +38,5 @@
 | 52 | Universal Android multi-device optimization: 5 GPU-auto-detected quality tiers (`Very Low`–`Ultra`), high-DPI 3D pixel-height capping + Dynamic 3D Resolution Governor, 30/60 FPS battery saver limiter, zone-culled `OmniLight3D`s & interior ship occlusion (-45% draw calls, -59% tris, >2.2x–2.5x FPS), tiered mobile water/sky/terrain shaders, ETC2 mipmapped terrain, safe-area touch UI, Android Back/Pause lifecycle, stripped unused GLB normal maps & universal `arm64-v8a`+`armeabi-v7a` APK | project.godot, export_presets.cfg, models/pirate_ship_16c.glb, scripts/quality.gd, main.gd, ship_model.gd, islands.gd, wake.gd, fog_banks.gd, wildlife.gd, weather.gd, ambience.gd, ship_sounds.gd, touch.gd, hud.gd, adventure.gd, shaders/water.gdshader, sky.gdshader, island.gdshader | Done |
 | 53 | Detailed multi-biome tropical island graphics & direct Godot procedural vegetation (`IslandKit`): 4 island biomes (Emerald Lagoon, Volcanic Peak, Golden Coral Cay, Ancient Highland), shoreline-leaning coconut palms with coconuts & feathered fronds, branching hardwood canopy trees, sword ferns, flowering hibiscus shrubs, swaying meadow grass, mossy stratified crags, offshore sea-stacks, driftwood, Port Haven timber harbour pier, and tangent-safe world-space bump `island.gdshader` + backlit `foliage.gdshader` | scripts/island_kit.gd, scripts/islands.gd, scripts/main.gd, scripts/quality.gd, shaders/island.gdshader, shaders/foliage.gdshader, export_presets.cfg | Done |
 | 54 | GTA 6-style Smart Tree Rendering Pipeline (4-tri distant tree Impostor LODs, Spherical Volumetric Canopy Normals, synced 3-layer travelling wind gust waves via `trunk.gdshader` + `foliage.gdshader`, view-dependent sun subsurface translucency, per-tree color variation) + Real-Life Island Scaling (190m–390m wide islands, `CELL=520m`, 244m Port Haven, 2200m far view, adaptive BFS) + Multiplayer Pirate Kingdom `ROADMAP.md` | shaders/trunk.gdshader, shaders/foliage.gdshader, shaders/water.gdshader, scripts/island_kit.gd, islands.gd, explore.gd, main.gd, camera_rig.gd, hud.gd, adventure.gd, quality.gd, ROADMAP.md | Done |
+| 55 | Softer, more natural rain drops | shaders/rain.gdshader | Todo |
+| 56 | Rain drop size, speed and lifetime | scripts/weather.gd | Todo |
