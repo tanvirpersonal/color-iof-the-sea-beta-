@@ -71,7 +71,15 @@ func _buttons() -> Array:
 		out.append([KEY_F, "SAIL", Vector2(w - 264, h - 62), 34.0])
 	# Slot bar, bottom centre
 	var slots := []
-	if build_mode:
+	if not ashore and not build_mode and combat_mode != "walk":
+		slots = [[KEY_P, "HELM" if combat_mode == "cannon" else "CANNON"]]
+		if combat_mode == "cannon":
+			slots.append([KEY_O, "SIDE"])
+	elif not ashore and not build_mode:
+		slots = [[KEY_P, "CANNON"], [KEY_K, "WEAP"], [KEY_H, "HEAL"]]
+		if weapon != 0:
+			slots.append([KEY_G, "AIM"])
+	elif build_mode:
 		slots = [[KEY_R, "ROT"], [KEY_Z, "NEXT"], [KEY_B, "DONE"]]
 	elif combat_mode == "walk" or ashore:
 		slots = [[KEY_K, "WEAP"], [KEY_H, "HEAL"]]
@@ -162,7 +170,7 @@ func _draw() -> void:
 		KEY_ESCAPE: "menu", KEY_M: "map", KEY_C: "eye", KEY_Q: "spyglass", KEY_V: "swap", KEY_0: "cloud",
 		KEY_T: "moon", KEY_X: "anchor", KEY_L: "lantern", KEY_F: "sail", KEY_E: "use",
 		KEY_SPACE: fire_icon, KEY_K: "rifle" if weapon == 1 else "sword", KEY_G: "aim", KEY_H: "heart",
-		KEY_N: "repair", KEY_R: "swap", KEY_Z: "chest", KEY_B: "close", TOOLS: "more",
+		KEY_P: "wheel" if combat_mode == "cannon" else "cannon", KEY_O: "swap", KEY_N: "repair", KEY_R: "swap", KEY_Z: "chest", KEY_B: "close", TOOLS: "more",
 	}
 	for button in _buttons():
 		# The fire button is plain white with a dark icon

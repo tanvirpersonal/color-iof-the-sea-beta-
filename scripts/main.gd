@@ -43,6 +43,7 @@ var _ambience: Node
 var _fog_banks: Node3D
 var _combat_naval: Node3D
 var _combat_ground: Node3D
+var _view_gun := Node3D.new()  # the barrel in front of the gunner's eye
 var _meadow: Node3D
 var _kingdom: Node3D
 
@@ -79,6 +80,7 @@ func _ready() -> void:
 	_combat_naval = preload("res://scripts/combat_naval.gd").new()
 	add_child(_combat_naval)
 	_combat_naval.setup(self)
+	_build_view_gun()
 	_combat_ground = preload("res://scripts/combat_ground.gd").new()
 	add_child(_combat_ground)
 	_combat_ground.setup(self)
@@ -281,6 +283,7 @@ func _update_captain(delta: float) -> void:
 		_player.scale = Vector3.ONE / _ship.body.scale.x
 	_camera.walking = _station != "helm" or _adventure.ashore
 	var is_gunner: bool = _station == "cannon" and bool(_combat_naval.is_manning_cannon()) and not _adventure.ashore
+	_view_gun.visible = is_gunner
 	_player.set_first_person(_camera.first_person or is_gunner)
 	var prompt := ""
 	_action = Callable()
@@ -331,15 +334,22 @@ func _update_captain(delta: float) -> void:
 		else:
 			_camera.follow(Vector3(_ship.position.x, float(_ship.model.spec().cam_height), _ship.position.z), _ship.heading)
 	elif is_gunner:
-		_combat_naval.adjust_aim_keys(input, delta)
+		# The ship still answers the wheel while gunning; dragging (or the mouse) aims
+		_ship.helm = Vector2(-input.x, -input.y)
 		_player.update_visuals(delta, false, false)
 		var c_info: Dictionary = _ship.model.cannons[_combat_naval.manned_idx]
 		var rel_t: float = float(_combat_naval.manned_reload_left())
 		var status_t := ("Reloading %.1fs" % rel_t) if rel_t > 0.05 else "READY — Space / Click to FIRE"
-		prompt = "%s (%s)  ·  A/D/W/S Aim  ·  E: leave gun" % [String(c_info.label), status_t]
+		prompt = "%s (%s)  ·  Drag to aim  ·  A/D/W/S sail  ·  P: helm  ·  E: leave gun" % [String(c_info.label), status_t]
 		_action = _combat_naval.exit_cannon
+		# Outside the gunport, so nothing of the hull is in the way of the open sea
 		var pose: Array = _combat_naval.gunner_camera_pose(_ship)
-		_camera.follow_gunner(pose[0], pose[1])
+		var view: Basis = pose[1]
+		var muzzle: Vector3 = _ship.body.to_global(c_info.muzzle_local)
+		_camera.follow_gunner(muzzle - view.z * 0.9 + view.y * 0.7, view)
+		# The barrel slides back with each shot, then runs out again
+		var kick := clampf((rel_t - _combat_naval.CANNON_RELOAD + 0.45) / 0.45, 0.0, 1.0)
+		_view_gun.position.z = kick * 0.45
 	else:
 		var move := Vector3(input.x, 0, input.y).limit_length().rotated(Vector3.UP, _camera.yaw())
 		var deck_fn := func(x: float, z: float) -> float:
@@ -470,6 +480,49 @@ func _fire_or_attack() -> void:
 			_combat_ground.equip(1)
 		_combat_ground.primary_attack()
 
+func _build_view_gun() -> void:
+	_camera._camera.add_child(_view_gun)
+	_view_gun.visible = false
+	var iron := Color(0.07, 0.07, 0.08)
+	var brass := Color(0.55, 0.40, 0.16)
+	# Tipped up a little, breech near the eye and muzzle out ahead
+	var barrel := Node3D.new()
+	barrel.position = Vector3(0, -0.72, -1.5)
+	barrel.rotation_degrees.x = -84.0
+	_view_gun.add_child(barrel)
+	MeshKit.add(barrel, MeshKit.cylinder(0.17, 0.3, 1.9, 20), iron, Vector3.ZERO)
+	for band in [[-0.75, 0.3], [-0.15, 0.265], [0.45, 0.228], [0.9, 0.215]]:
+		MeshKit.add(barrel, MeshKit.cylinder(band[1], band[1], 0.09, 20), brass if band[0] > 0.8 else iron.lightened(0.08), Vector3(0, band[0], 0))
+	MeshKit.add(barrel, MeshKit.cylinder(0.11, 0.11, 0.02, 16), Color.BLACK, Vector3(0, 0.96, 0))
+	for side in [-1.0, 1.0]:  # the wooden cheeks of the carriage
+		MeshKit.add(_view_gun, MeshKit.box(Vector3(0.14, 0.26, 0.9)), Color(0.24, 0.12, 0.05), Vector3(0.4 * side, -0.95, -1.05))
+
+# Straight from the wheel to a gun and back, without walking the deck
+func toggle_cannon_mode() -> void:
+	if _adventure.ashore:
+		return
+	if _station == "cannon":
+		_combat_naval.exit_cannon()
+		_station = "helm"
+		_stand_at("helm")
+		return
+	_man_side(_combat_naval.aimed_broadside_side(_ship, _camera))
+
+func switch_gun_side() -> void:
+	if _station == "cannon" and _combat_naval.is_manning_cannon():
+		_man_side(-int(_ship.model.cannons[_combat_naval.manned_idx].side))
+
+# Takes the middle gun of one broadside (-1 port, 1 starboard)
+func _man_side(side: int) -> void:
+	var guns := []
+	for i in _ship.model.cannons.size():
+		if int(_ship.model.cannons[i].side) == side:
+			guns.append(i)
+	if guns.is_empty():
+		_ui.say("This ship has no gun on that side")
+		return
+	_combat_naval.enter_cannon(guns[guns.size() / 2])
+
 func toggle_captain_view() -> void:
 	var fp: bool = _camera.toggle_first_person(true)
 	_player.set_first_person(fp)
@@ -538,6 +591,10 @@ func _press(key: int) -> void:
 		_kingdom.cycle_selected_structure(1)
 	elif key == KEY_C:
 		toggle_captain_view()
+	elif key == KEY_P:
+		toggle_cannon_mode()
+	elif key == KEY_O:
+		switch_gun_side()
 	elif key == KEY_Q:
 		_camera.spyglass = not _camera.spyglass
 		_ambience.spyglass_click(_camera.spyglass)

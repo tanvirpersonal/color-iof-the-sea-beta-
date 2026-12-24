@@ -2,6 +2,9 @@
 
 A relaxed pirate sailing adventure made with Godot 4 (4.2 or newer). Sail, explore, chart islands, spot sea life, and find treasure. No combat.
 
+## Cannon mode
+At the wheel, press **P** (or **CANNON**) to take a gun on the side you are looking at. Drag to aim, **Space** or **FIRE** shoots, **O** (or **SIDE**) crosses to the other broadside. The ship still steers and sets sail while you man the gun. **P** (or **HELM**) returns to the wheel.
+
 ## How to run
 1. On GitHub: Code > Download ZIP, then unzip.
 2. Open Godot > Import > choose `project.godot`.

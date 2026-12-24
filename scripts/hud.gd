@@ -224,16 +224,16 @@ func _key_hints() -> void:
 		]
 	elif main._station == "cannon":
 		rows = [
-			["A D / W S", "Traverse / Elevate Gun"],
-			["Space / Click", "FIRE 24-Pounder"],
-			["E", "Leave Cannon Station"],
-			["C", "Toggle View"],
+			["W S / A D", "Sails / Steer"],
+			["Drag / Space", "Aim / FIRE"],
+			["P / O", "Helm / Other side"],
+			["E", "Leave gun, walk deck"],
 		]
 	elif main._station == "helm":
 		rows = [
 			["W S / A D", "Sails / Steer"],
 			["Space", "Fire Broadside Salvo"],
-			["C / E", "1st-person / Walk ship"],
+			["P / C / E", "Cannon / View / Walk"],
 			["V / Q / M", "Swap / Spy / Chart"],
 		]
 	else:
@@ -248,6 +248,22 @@ func _key_hints() -> void:
 		_chip(Rect2(at, Vector2(268, 27)))
 		_text(at + Vector2(12, 19), rows[i][0], 14, GOLD)
 		_text(at + Vector2(104, 19), rows[i][1], 14)
+
+# Where the manned gun's ball will meet the sea, on screen
+func _gun_sight(cn: Node3D, fallback: Vector2) -> Vector2:
+	var ship = main._ship
+	var c: Dictionary = ship.model.cannons[cn.manned_idx]
+	var yaw := PI * 0.5 * (-float(c.side)) + float(cn.aim_yaw)
+	var local := -Basis.from_euler(Vector3(cn.aim_pitch, yaw, 0.0), EULER_ORDER_YXZ).z
+	var p: Vector3 = ship.body.to_global(c.muzzle_local)
+	var v: Vector3 = (ship.body.global_basis.orthonormalized() * local).normalized() * cn.MUZZLE_SPEED
+	for i in 150:
+		v.y -= cn.GRAVITY * 0.04
+		p += v * 0.04
+		if p.y <= 0.0:
+			break
+	var cam: Camera3D = main._camera._camera
+	return fallback if cam.is_position_behind(p) else cam.unproject_position(p)
 
 func _draw_spyglass() -> void:
 	var blend: float = main._camera.spy_blend()
@@ -495,6 +511,7 @@ func _draw_combat_hud(ship, game: Game, spy_b: float) -> void:
 		if main._station == "cannon" and bool(cn.is_manning_cannon()):
 			var ready: bool = float(cn.manned_reload_left()) <= 0.05
 			var rc := Color(0.98, 0.86, 0.42, 0.88) if ready else Color(1.0, 0.40, 0.32, 0.72)
+			mid = _gun_sight(cn, mid)
 			draw_arc(mid, 16.0, 0, TAU, 28, rc, 1.8, true)
 			for d in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP]:
 				draw_line(mid + d * 8.0, mid + d * 24.0, rc, 1.6, true)
