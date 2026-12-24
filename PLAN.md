@@ -1,6 +1,6 @@
 # PLAN — Color of the Sea improvements
 
-**Progress: 56 of 56 done (100%)**
+**Progress: 57 of 57 done (100%)**
 
 | # | Task | File | Status |
 |---|---|---|---|
@@ -40,3 +40,4 @@
 | 54 | GTA 6-style Smart Tree Rendering Pipeline (4-tri distant tree Impostor LODs, Spherical Volumetric Canopy Normals, synced 3-layer travelling wind gust waves via `trunk.gdshader` + `foliage.gdshader`, view-dependent sun subsurface translucency, per-tree color variation) + Real-Life Island Scaling (190m–390m wide islands, `CELL=520m`, 244m Port Haven, 2200m far view, adaptive BFS) + Multiplayer Pirate Kingdom `ROADMAP.md` | shaders/trunk.gdshader, shaders/foliage.gdshader, shaders/water.gdshader, scripts/island_kit.gd, islands.gd, explore.gd, main.gd, camera_rig.gd, hud.gd, adventure.gd, quality.gd, ROADMAP.md | Done |
 | 55 | Softer, more natural rain drops | shaders/rain.gdshader | Done |
 | 56 | Rain drop size, speed and lifetime | scripts/weather.gd | Done |
+| 57 | Third-person cannon aiming with a sight and shot path | scripts/combat_naval.gd | Done |
