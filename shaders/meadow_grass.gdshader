@@ -50,7 +50,10 @@ void vertex() {
 	NORMAL = vec3(0.0, 1.0, 0.0);
 }
 
+#include "res://shaders/season.gdshaderinc"
+
 void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 	ALBEDO = mix(base_color, tip_color, h) * mix(0.82, 1.14, patch);
+	ALBEDO = season_tint(ALBEDO, (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 }
