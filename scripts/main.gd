@@ -407,6 +407,7 @@ func _update_captain(delta: float) -> void:
 			_camera.follow(_player.global_position + Vector3(0, 1.55, 0), _ship.heading)
 	if _touch:
 		_touch.can_use = _action.is_valid()
+		_touch.use_icon = _hud._icon
 		_touch.menu_open = _ui.panel.visible
 		_touch.chart_open = _ui.chart.visible
 		_touch.ashore = _adventure.ashore
