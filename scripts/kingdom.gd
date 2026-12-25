@@ -365,6 +365,7 @@ func _populate_kingdom_on_node(island_node: Node3D, data: Dictionary, kd: Dictio
 		var snode := _build_structure_mesh(stype, false, kstr, island_node.position + lpos, srot)
 		snode.position = lpos
 		snode.rotation.y = srot
+		snode.scale.x = float(s.get("sx", 1.0))  # drawn walls are stretched to fit
 		kroot.add_child(snode)
 	if main._builder:
 		main._builder.clear_plants(island_node, structs)
