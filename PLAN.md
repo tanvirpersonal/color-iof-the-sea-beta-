@@ -1,6 +1,6 @@
 # PLAN — Color of the Sea improvements
 
-**Progress: 68 of 68 done (100%)**
+**Progress: 69 of 69 done (100%)**
 
 | # | Task | File | Status |
 |---|---|---|---|
@@ -53,3 +53,4 @@
 | 67 | Autumn and snow island climates | shaders/meadow_grass.gdshader | Done |
 
 | 68 | Strategic Kingdom Builder camera & grid UX: elevated island overview, visible 2m placement grid, clearer nautical build panels, keyboard confirm/rotate/cancel shortcuts | scripts/build_ui.gd, scripts/kingdom.gd | Done (static review; runtime test pending) |
+| 69 | Creative build mode on any island | scripts/prop_kit.gd | Done |
