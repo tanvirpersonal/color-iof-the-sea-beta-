@@ -61,11 +61,11 @@ func _buttons() -> Array:
 		[KEY_M, "MAP", Vector2(w - 116, 46), 30.0],
 		[TOOLS, "TOOLS", Vector2(w - 186, 46), 30.0]]
 	if tools_open:  # a slim bar, like a weapon selector
-		var tools := [[KEY_C, "1ST"], [KEY_Q, "SPY"], [KEY_N if ashore else KEY_V, "BUILD" if ashore else "SWAP"], [KEY_0, "SKY"], [KEY_T, "TIME"]]
+		var tools := [[KEY_C, "1ST"], [KEY_Q, "SPY"], [KEY_0, "SKY"], [KEY_T, "TIME"]]
+		if not ashore:
+			tools.append([KEY_V, "SWAP"])
 		for i in tools.size():
 			out.append([tools[i][0], tools[i][1], Vector2(size.x * 0.5 + (i - 2) * 72.0, 114), 28.0])
-	if ashore:
-		out.append([KEY_B, "BUILD", Vector2(w - 188, h - 150), 44.0])
 	# Thumb cluster, bottom right
 	if can_use:
 		out.append([KEY_E, "USE", Vector2(w - 86, h - 96), 52.0])
