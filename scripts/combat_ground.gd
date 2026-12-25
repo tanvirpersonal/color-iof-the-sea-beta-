@@ -79,18 +79,24 @@ func setup(owner_node: Node) -> void:
 	_vm_root.add_child(_vm_cutlass)
 	_vm_root.add_child(_vm_rifle)
 
-	# Attach 3rd-person weapon props to Captain's right arm
-	var arm_r: Node3D = main._player._arm_r
-	if arm_r:
-		_tp_cutlass = _build_cutlass_mesh(0.95)
-		_tp_cutlass.position = Vector3(0.05, -0.52, -0.18)
-		_tp_cutlass.rotation_degrees = Vector3(-65.0, 0.0, 0.0)
-		arm_r.add_child(_tp_cutlass)
+	# Attach 3rd-person weapon props to Captain's right hand socket (GLB BoneAttachment3D or fallback ArmR)
+	var hand_r: Node3D = main._player.right_hand_socket if main._player.right_hand_socket else main._player._arm_r
+	if hand_r:
+		var use_skel: bool = main._player.has_skeletal_rig()
+		if not use_skel:
+			_tp_cutlass = _build_cutlass_mesh(0.95)
+			_tp_cutlass.position = Vector3(0.05, -0.52, -0.18)
+			_tp_cutlass.rotation_degrees = Vector3(-65.0, 0.0, 0.0)
+			hand_r.add_child(_tp_cutlass)
 
-		_tp_rifle = _build_rifle_mesh(0.95)
-		_tp_rifle.position = Vector3(0.05, -0.48, -0.24)
-		_tp_rifle.rotation_degrees = Vector3(-75.0, 0.0, 0.0)
-		arm_r.add_child(_tp_rifle)
+		_tp_rifle = _build_rifle_mesh(0.92)
+		if use_skel:
+			_tp_rifle.position = Vector3(0.02, 0.05, 0.04)
+			_tp_rifle.rotation_degrees = Vector3(72.0, 12.0, -8.0)
+		else:
+			_tp_rifle.position = Vector3(0.05, -0.48, -0.24)
+			_tp_rifle.rotation_degrees = Vector3(-75.0, 0.0, 0.0)
+		hand_r.add_child(_tp_rifle)
 
 	var saved_w := int(main._adventure.game.data.get("weapon", 0))
 	equip(clampi(saved_w, 0, 2), true)
@@ -274,6 +280,7 @@ func use_bandage() -> bool:
 	g.data["bandages"] = count - 1
 	g.data["player_hp"] = minf(cur_hp + 48.0, 100.0)
 	main._ambience.coin()
+	main._player.play_oneshot("HealBandage", 1.0)
 	main._ui.say("Used bandage & rum tot (+48 HP · %d left)" % int(g.data["bandages"]))
 	return true
 
@@ -291,6 +298,7 @@ func _swing_cutlass() -> bool:
 	_slash_timer = CUTLASS_COOLDOWN
 	_slash_anim = 1.0
 	_combo_side = -_combo_side
+	main._player.play_oneshot("CutlassSlash" if _combo_side > 0.0 else "CutlassSlashBackhand", 1.25, 0.34)
 	main._ambience.sword_swing()
 
 	var p_pos := _player_world_pos()
@@ -327,6 +335,7 @@ func _fire_rifle() -> bool:
 	_rifle_reload = RIFLE_RELOAD_TIME
 	_rifle_kick = 1.0
 	aiming = false
+	main._player.play_oneshot("RifleFire", 1.15, 0.36)
 	main._ambience.rifle_fire()
 	main._camera.add_shake(0.28)
 
@@ -445,6 +454,7 @@ func _damage_raider(r: Dictionary, dmg: float, hit_pos: Vector3, knock: Vector3)
 			if ikey != "":
 				cleared_islands[ikey] = true
 			main._ambience.fanfare()
+			main._player.play_oneshot("CaptainSalute", 1.0)
 			main._ui.say("Defeated %s! Island secured (+%d gold, +15 wood, +12 stone — press B to claim Kingdom!)" % [String(r.name), reward])
 		else:
 			main._ambience.coin()
@@ -464,10 +474,12 @@ func damage_player(amount: float, from_melee: bool, attacker := {}) -> void:
 		main._ui.say("Parried blade!")
 	else:
 		main._camera.add_shake(0.36)
+		main._player.play_oneshot("HitReact", 1.1, 0.35)
 		main._hud.pulse(true, "Hit! Captain HP %d" % maxi(roundi(float(g.data.get("player_hp", 100.0)) - final_dmg), 0))
 	var hp := maxf(float(g.data.get("player_hp", 100.0)) - final_dmg, 0.0)
 	g.data["player_hp"] = hp
 	if hp <= 0.0:
+		main._player.play_oneshot("Knockdown", 1.0, 0.9)
 		g.data["player_hp"] = 80.0
 		if main._adventure.ashore:
 			clear_garrison()
@@ -624,8 +636,8 @@ func _update_weapon_visuals(delta: float) -> void:
 		_vm_rifle.position = _vm_rifle.position.lerp(target_pos, k)
 		_vm_rifle.rotation_degrees = _vm_rifle.rotation_degrees.lerp(target_rot, k)
 
-	# 3rd-person arm pose when armed
-	if show_tp and weapon != WEAPON_NONE and main._player._arm_r:
+	# 3rd-person arm pose when armed (legacy procedural rig only; GLB uses full skeletal AnimationPlayer)
+	if show_tp and weapon != WEAPON_NONE and main._player._arm_r and not main._player.has_skeletal_rig():
 		var pose := -1.15 if (weapon == WEAPON_RIFLE and aiming) else (-1.35 if blocking else -0.68)
 		if _slash_anim > 0.05:
 			pose = -1.55 + (1.0 - _slash_anim) * 1.3

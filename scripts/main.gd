@@ -300,6 +300,8 @@ func _update_captain(delta: float) -> void:
 	var is_gunner: bool = _station == "cannon" and bool(_combat_naval.is_manning_cannon()) and not _adventure.ashore
 	_view_gun.visible = is_gunner
 	_player.set_first_person(_camera.first_person or is_gunner)
+	var rifle_reloading: bool = _combat_ground.weapon == _combat_ground.WEAPON_RIFLE and _combat_ground.weapon_reload_ratio() < 0.99
+	_player.set_combat_state(_combat_ground.weapon, _combat_ground.blocking, _combat_ground.aiming, rifle_reloading, _camera.spyglass, is_gunner)
 	var prompt := ""
 	_action = Callable()
 	if _adventure.ashore:
@@ -404,6 +406,7 @@ func _update_captain(delta: float) -> void:
 		elif found == "bell":
 			prompt = "E: ring the ship's brass bell"
 			_action = func():
+				_player.play_oneshot("Interact", 1.1)
 				_ambience.bell()
 				_ui.say("All hands! The ship's bell rings across the sea.")
 		elif found == "gangway":
@@ -422,10 +425,14 @@ func _update_captain(delta: float) -> void:
 				_stand_at("helm")
 		elif found == "sails":
 			prompt = "E: set sails (%d%%)" % roundi(_ship.sail * 100)
-			_action = func(): _ship.sail = 0.0 if _ship.sail > 0.9 else minf(_ship.sail + 0.5, 1.0)
+			_action = func():
+				_player.play_oneshot("Interact", 1.15)
+				_ship.sail = 0.0 if _ship.sail > 0.9 else minf(_ship.sail + 0.5, 1.0)
 		elif found == "anchor":
 			prompt = "E: raise anchor" if _ship.anchored else "E: drop anchor"
-			_action = _toggle_anchor
+			_action = func():
+				_player.play_oneshot("Interact", 1.1)
+				_toggle_anchor()
 		if _camera.first_person:
 			var eye := _player.to_global(Vector3(0, 1.62, 0.0))
 			_camera.follow_first_person(eye, _ship.body.global_basis, _player.head_bob())

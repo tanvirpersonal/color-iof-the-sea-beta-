@@ -3,6 +3,9 @@
 *.tmp
 models/*_T_*.jpg
 models/*_T_*.jpg.import
+models/*_T_*.png
+models/*_T_*.png.import
+__pycache__/
 models/*_palm_*.png
 models/*_palm_*.png.import
 models/*_dry_frond_*.png
