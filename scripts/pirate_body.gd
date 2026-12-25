@@ -20,6 +20,15 @@ const STYLES := {
 	"raider_captain": [Color("20161c"), "tricorn", true, true, true],
 }
 
+# Faces: skin, hair, eyes, nose size, brow slant (+ is fierce), scar, earring
+const LOOKS := {
+	"captain": [Color("d8986a"), Color("2a170a"), Color("2f6f8f"), 1.0, 10.0, true, true],
+	"guard": [Color("e8b185"), Color("8a4f22"), Color("4a6b32"), 0.88, -2.0, false, false],
+	"raider": [Color("b9774d"), Color("17100c"), Color("5a3a1c"), 1.16, 17.0, true, true],
+	"gunner": [Color("8d5a3a"), Color("120d0b"), Color("3d2614"), 1.05, 8.0, false, true],
+	"raider_captain": [Color("c58a68"), Color("5a5654"), Color("7a2020"), 1.1, 20.0, true, true],
+}
+
 static var _cloth: StandardMaterial3D
 static var _cache := {}  # style -> {joint: ArrayMesh}
 
@@ -111,6 +120,141 @@ static func _weld(list: Array) -> ArrayMesh:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
 	return mesh
 
+static func _ring(inner: float, outer: float) -> TorusMesh:
+	var m := TorusMesh.new()
+	m.inner_radius = inner
+	m.outer_radius = outer
+	m.rings = 14
+	m.ring_segments = 6
+	return m
+
+static func _lock(wide: float, long: float) -> CylinderMesh:  # a tapering strand of hair
+	return MeshKit.cylinder(wide, wide * 0.12, long, 7)
+
+# The head, feature by feature. Its middle is at y 0.17 and it looks along -Z.
+static func _face(head: Array, style: Array, dark: Color, coat: Color) -> void:
+	var look: Array = LOOKS[STYLES.find_key(style)]
+	var skin: Color = look[0]
+	var hair: Color = look[1]
+	var shade := skin.darkened(0.14)
+	var rosy := skin.lerp(Color("c75a4a"), 0.22)
+	var lip := skin.lerp(Color("8f2f2a"), 0.45)
+	var nose: float = look[3]
+
+	# neck, skull, jaw, chin and cheeks
+	_part(head, MeshKit.cylinder(0.068, 0.078, 0.11, 12), shade, Vector3(0, 0.02, 0.005))
+	_part(head, _ball(0.165), skin, Vector3(0, 0.175, 0), Vector3.ZERO, Vector3(0.93, 1.05, 0.95))
+	_part(head, _ball(0.1), skin, Vector3(0, 0.098, -0.042), Vector3.ZERO, Vector3(1.22, 0.78, 1.08))
+	_part(head, _ball(0.032), skin, Vector3(0, 0.058, -0.112), Vector3.ZERO, Vector3(1.3, 0.85, 1))
+	for s in [-1.0, 1.0]:
+		_part(head, _ball(0.043), skin.lerp(rosy, 0.18), Vector3(0.076 * s, 0.14, -0.096), Vector3.ZERO, Vector3(1, 0.78, 0.5))
+
+	# eyes: socket, white, iris, pupil, glint, lids and brows
+	for s in [-1.0, 1.0]:
+		var x: float = 0.056 * s
+		if not (style[3] and s > 0.0):
+			_part(head, _ball(0.033), shade, Vector3(x, 0.197, -0.132), Vector3.ZERO, Vector3(1.15, 0.8, 0.55))
+			_part(head, _ball(0.024), Color("f3ede4"), Vector3(x, 0.195, -0.143), Vector3.ZERO, Vector3(1.12, 0.74, 0.6))
+			_part(head, _ball(0.0135), look[2], Vector3(x * 0.98, 0.194, -0.1545), Vector3.ZERO, Vector3(1, 1, 0.45))
+			_part(head, _ball(0.0068), Color("0c0806"), Vector3(x * 0.98, 0.194, -0.1605), Vector3.ZERO, Vector3(1, 1, 0.45))
+			_part(head, _ball(0.0028), Color.WHITE, Vector3(x * 0.98 - 0.005, 0.199, -0.1632))
+			_part(head, _pill(0.0075, 0.064), shade, Vector3(x, 0.212, -0.152), Vector3(0, 8.0 * s, 90))
+			_part(head, _pill(0.0048, 0.052), skin, Vector3(x, 0.178, -0.151), Vector3(0, 8.0 * s, 90))
+		var slant: float = look[4] * s
+		_part(head, _pill(0.0092, 0.056), hair, Vector3(0.04 * s, 0.234 - look[4] * 0.0004, -0.155), Vector3(0, 8.0 * s, 90.0 + slant))
+		_part(head, _pill(0.0072, 0.046), hair, Vector3(0.082 * s, 0.237 + look[4] * 0.0002, -0.141), Vector3(0, 26.0 * s, 90.0 - 8.0 * s))
+
+	# nose: bridge, tip and wings
+	_part(head, _pill(0.017 * nose, 0.082), skin, Vector3(0, 0.172, -0.152), Vector3(20, 0, 0))
+	_part(head, _ball(0.0255 * nose), rosy, Vector3(0, 0.14, -0.167))
+	for s in [-1.0, 1.0]:
+		_part(head, _ball(0.0165 * nose), skin, Vector3(0.022 * s * nose, 0.136, -0.156))
+		_part(head, _ball(0.0058), Color("4a2418"), Vector3(0.012 * s * nose, 0.126, -0.17), Vector3.ZERO, Vector3(1, 0.6, 1))
+
+	# mouth
+	_part(head, _pill(0.0058, 0.062), lip.darkened(0.2), Vector3(0, 0.1, -0.154), Vector3(0, 0, 90))
+	_part(head, _pill(0.0082, 0.046), lip, Vector3(0, 0.087, -0.155), Vector3(0, 0, 90))
+
+	# ears, with a gold ring for those who wear one
+	for s in [-1.0, 1.0]:
+		_part(head, _ball(0.038), skin, Vector3(0.153 * s, 0.17, 0.004), Vector3(0, 14.0 * s, 0), Vector3(0.48, 1.15, 0.85))
+		_part(head, _ball(0.02), shade.darkened(0.12), Vector3(0.168 * s, 0.17, -0.004), Vector3.ZERO, Vector3(0.35, 1.2, 0.8))
+	if look[6]:
+		_part(head, _ring(0.017, 0.026), GOLD, Vector3(-0.162, 0.112, 0.002), Vector3(90, 90, 0))
+
+	if look[5]:  # an old sabre cut across the cheek
+		var scar := skin.lerp(Color("f2c0b0"), 0.6)
+		_part(head, MeshKit.box(Vector3(0.008, 0.075, 0.006)), scar, Vector3(-0.088, 0.152, -0.1375), Vector3(0, 34, -38))
+		for i in 3:
+			_part(head, MeshKit.box(Vector3(0.026, 0.005, 0.006)), scar, Vector3(-0.104 + i * 0.017, 0.133 + i * 0.019, -0.136 - i * 0.002), Vector3(0, 34, -38))
+
+	# hair: crown, sideburns and locks down the back
+	_part(head, _ball(0.168), hair, Vector3(0, 0.198, 0.032), Vector3.ZERO, Vector3(0.99, 0.98, 0.95))
+	for s in [-1.0, 1.0]:
+		_part(head, _lock(0.024, 0.11), hair, Vector3(0.14 * s, 0.14, -0.052), Vector3(-8, 0, 4.0 * s))
+	for i in 7:
+		var across := (i - 3) / 3.0
+		_part(head, _lock(0.036, 0.2 - absf(across) * 0.04), hair.lightened(0.06 if i % 2 == 0 else 0.0),
+			Vector3(across * 0.12, 0.08, 0.15 - absf(across) * 0.055), Vector3(-12, 0, across * 14.0))
+
+	if style[3]:  # eyepatch and its strap
+		var black := Color("14100e")
+		_part(head, _ball(0.037), black, Vector3(0.058, 0.196, -0.147), Vector3(0, -12, 0), Vector3(1.12, 0.95, 0.5))
+		_part(head, _ball(0.007), GOLD, Vector3(0.058, 0.2, -0.167))
+		_part(head, _ring(0.152, 0.163), black, Vector3(0, 0.226, 0), Vector3(-9, 0, -17), Vector3(0.99, 1, 1.0))
+
+	if style[2]:  # moustache with curled tips, then a beard of many strands
+		for s in [-1.0, 1.0]:
+			_part(head, _pill(0.0155, 0.062), hair, Vector3(0.032 * s, 0.113, -0.166), Vector3(0, 14.0 * s, 72.0 * s))
+			_part(head, _pill(0.0095, 0.042), hair, Vector3(0.069 * s, 0.108, -0.154), Vector3(0, 30.0 * s, 96.0 * s))
+			_part(head, _ball(0.0085), hair, Vector3(0.089 * s, 0.117, -0.144))
+		_part(head, _ball(0.078), hair, Vector3(0, 0.048, -0.066), Vector3.ZERO, Vector3(1.35, 0.72, 1.05))
+		for s in [-1.0, 1.0]:
+			_part(head, _pill(0.028, 0.11), hair, Vector3(0.112 * s, 0.092, -0.07), Vector3(20, 0, 30.0 * s))
+		for i in 9:
+			var across := (i - 4) / 4.0
+			var long := 0.12 - absf(across) * 0.055
+			_part(head, _lock(0.028, long), hair.lightened(0.09 if i % 2 == 0 else 0.0),
+				Vector3(across * 0.096, 0.038 - long * 0.36 + absf(across) * 0.032, -0.135 + across * across * 0.055), Vector3(12, 0, across * 24.0))
+		_part(head, _ball(0.041), hair, Vector3(0, 0.048, -0.116), Vector3.ZERO, Vector3(1.4, 0.78, 0.85))
+		if style[4]:  # the captains braid theirs and tie it with gold
+			for s in [-1.0, 1.0]:
+				for i in 3:
+					_part(head, _ball(0.017 - i * 0.002), hair, Vector3(0.036 * s, -0.02 - i * 0.024, -0.14))
+				_part(head, _ring(0.008, 0.016), GOLD, Vector3(0.036 * s, -0.09, -0.14))
+	else:  # a shade of stubble
+		_part(head, _ball(0.033), skin.lerp(hair, 0.16), Vector3(0, 0.054, -0.112), Vector3.ZERO, Vector3(1.33, 0.82, 1.02))
+
+	match style[1]:
+		"tricorn":
+			var felt := Color("241a14")
+			_part(head, MeshKit.cylinder(0.3, 0.29, 0.022, 3), felt, Vector3(0, 0.3, 0.008), Vector3(0, 180, 0), Vector3(1.05, 1, 1.02))
+			for yaw in [0.0, 120.0, 240.0]:  # the three turned-up sides
+				var out := Vector3(sin(deg_to_rad(yaw)), 0, cos(deg_to_rad(yaw)))
+				var tilt := Vector3(30, yaw, 0)
+				var up := Basis.from_euler(tilt * PI / 180.0).y
+				var foot := Vector3(0, 0.305, 0.008) + out * 0.148
+				_part(head, MeshKit.box(Vector3(0.4, 0.086, 0.018)), felt, foot + up * 0.043, tilt)
+				_part(head, _pill(0.009, 0.41), GOLD, foot + up * 0.09, Vector3(30, yaw, 90))
+			_part(head, _ball(0.15), felt.lightened(0.04), Vector3(0, 0.335, 0.008), Vector3.ZERO, Vector3(1, 0.9, 1))
+			_part(head, MeshKit.cylinder(0.153, 0.153, 0.032, 16), dark, Vector3(0, 0.352, 0.008))
+			_part(head, _ball(0.022), GOLD, Vector3(0.1, 0.357, -0.108), Vector3.ZERO, Vector3(1, 1, 0.5))
+		"bandana":
+			var wrap := coat.lightened(0.2)
+			_part(head, _ball(0.173), wrap, Vector3(0, 0.248, 0.014), Vector3(-10, 0, 0), Vector3(1.0, 0.66, 1.02))
+			_part(head, _ring(0.148, 0.174), wrap.darkened(0.15), Vector3(0, 0.262, 0.002), Vector3(-10, 0, 0), Vector3(0.98, 1.3, 1.0))
+			_part(head, _ball(0.032), wrap, Vector3(0.07, 0.235, 0.17))
+			for s in [-1.0, 1.0]:
+				_part(head, _lock(0.028, 0.14), wrap, Vector3(0.07 + 0.028 * s, 0.17, 0.19), Vector3(20, 0, 22.0 * s))
+		"cap":
+			_part(head, _ball(0.172), dark, Vector3(0, 0.276, 0.01), Vector3.ZERO, Vector3(1.02, 0.6, 1.04))
+			_part(head, MeshKit.cylinder(0.168, 0.17, 0.038, 18), coat, Vector3(0, 0.276, 0.01))
+			_part(head, _ball(0.02), GOLD, Vector3(0, 0.278, -0.162), Vector3.ZERO, Vector3(1, 1, 0.5))
+	if style[4]:  # a plume of three feathers
+		for i in 3:
+			_part(head, _pill(0.03 - i * 0.005, 0.27 - i * 0.05), Color("d8332c").lightened(i * 0.12),
+				Vector3(0.17 + i * 0.012, 0.44 - i * 0.022, 0.05 + i * 0.045), Vector3(24.0 + i * 16.0, 0, -34.0 - i * 8.0), Vector3(0.5, 1, 1))
+
 static func _sculpt(style: Array) -> Dictionary:
 	var coat: Color = style[0]
 	var dark := coat.darkened(0.3)
@@ -133,40 +277,7 @@ static func _sculpt(style: Array) -> Dictionary:
 	_part(body, MeshKit.box(Vector3(0.06, 0.72, 0.02)), LEATHER, Vector3(0.0, 1.16, -0.185), Vector3(-4, 0, 38))
 
 	var head := []
-	_part(head, MeshKit.cylinder(0.065, 0.075, 0.1, 10), SKIN.darkened(0.12), Vector3(0, 0.02, 0))
-	_part(head, _ball(0.165), SKIN, Vector3(0, 0.17, 0), Vector3.ZERO, Vector3(0.95, 1.05, 0.95))
-	_part(head, _ball(0.17), HAIR, Vector3(0, 0.18, 0.035), Vector3.ZERO, Vector3(1.02, 1.0, 0.95))
-	_part(head, _ball(0.036), SKIN.darkened(0.08), Vector3(0, 0.155, -0.165), Vector3.ZERO, Vector3(0.9, 1.1, 1))
-	for s in [-1.0, 1.0]:
-		_part(head, _ball(0.024), Color.WHITE, Vector3(0.056 * s, 0.2, -0.145), Vector3.ZERO, Vector3(1, 0.85, 0.6))
-		_part(head, _ball(0.013), Color("1c120c"), Vector3(0.055 * s, 0.199, -0.161))
-		_part(head, MeshKit.box(Vector3(0.075, 0.022, 0.025)), HAIR, Vector3(0.06 * s, 0.245, -0.15), Vector3(0, 0, 10.0 * s))
-		_part(head, _ball(0.036), SKIN, Vector3(0.155 * s, 0.17, 0))
-	if style[3]:
-		_part(head, _ball(0.042), Color("14100e"), Vector3(0.058, 0.2, -0.15), Vector3.ZERO, Vector3(1.1, 0.95, 0.55))
-		_part(head, MeshKit.box(Vector3(0.34, 0.018, 0.018)), Color("14100e"), Vector3(0, 0.245, -0.135), Vector3(0, 0, -17))
-	if style[2]:
-		_part(head, _ball(0.12), HAIR, Vector3(0, 0.055, -0.065), Vector3.ZERO, Vector3(1.05, 0.95, 0.72))
-		for s in [-1.0, 1.0]:
-			_part(head, _pill(0.022, 0.1), HAIR, Vector3(0.042 * s, 0.11, -0.158), Vector3(0, 0, 68.0 * s))
-	else:
-		_part(head, MeshKit.box(Vector3(0.075, 0.016, 0.02)), Color("7a3b30"), Vector3(0, 0.095, -0.152))
-	match style[1]:
-		"tricorn":
-			var felt := Color("1d1612")
-			_part(head, MeshKit.cylinder(0.31, 0.3, 0.03, 3), felt, Vector3(0, 0.3, 0.01), Vector3(0, 180, 0), Vector3(1.08, 1, 1.02))
-			_part(head, MeshKit.cylinder(0.325, 0.31, 0.012, 3), GOLD, Vector3(0, 0.32, 0.01), Vector3(0, 180, 0), Vector3(1.06, 1, 1.0))
-			_part(head, MeshKit.cylinder(0.27, 0.28, 0.02, 3), felt, Vector3(0, 0.328, 0.01), Vector3(0, 180, 0))
-			_part(head, _ball(0.155), felt, Vector3(0, 0.33, 0.01), Vector3.ZERO, Vector3(1, 0.85, 1))
-			_part(head, MeshKit.cylinder(0.157, 0.157, 0.035, 14), dark, Vector3(0, 0.345, 0.01))
-		"bandana":
-			_part(head, _ball(0.172), coat.lightened(0.18), Vector3(0, 0.235, 0.012), Vector3(-12, 0, 0), Vector3(1.02, 0.68, 1.03))
-			_part(head, _pill(0.035, 0.16), coat.lightened(0.18), Vector3(0.05, 0.19, 0.19), Vector3(30, 0, -25))
-		"cap":
-			_part(head, _ball(0.17), dark, Vector3(0, 0.25, 0.01), Vector3.ZERO, Vector3(1.04, 0.62, 1.04))
-			_part(head, MeshKit.cylinder(0.175, 0.175, 0.035, 14), GOLD, Vector3(0, 0.25, 0.01))
-	if style[4]:
-		_part(head, _pill(0.035, 0.34), Color("d8332c"), Vector3(0.17, 0.45, 0.06), Vector3(28, 0, -38), Vector3(0.6, 1, 1))
+	_face(head, style, dark, coat)
 
 	var out := {"Body": _weld(body), "Head": _weld(head)}
 	for s in [-1.0, 1.0]:
