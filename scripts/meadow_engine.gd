@@ -78,6 +78,82 @@ func _build_blade_mesh() -> ArrayMesh:
 		st.add_vertex(root * 1.9 + Vector3(0.0, 0.46 if i % 2 == 0 else 0.32, 0.0))
 	return st.commit()
 
+# ---- build mode: the same grass over the whole island ----
+
+const OVER_SIZE := 2.3  # bigger tufts, seen from above, so fewer are needed
+var _over: Node3D
+var _over_key := Vector2i(999999, 999999)
+var _over_left := 0
+var _over_rng := RandomNumberGenerator.new()
+
+func show_overview(on: bool, island: Dictionary) -> void:
+	if not on or island.is_empty():
+		if _over and _over.visible:
+			_over.visible = false
+			for pair in [["near_dist", NEAR], ["far_dist", FAR], ["per_chunk", float(_per_chunk)]]:
+				_grass_mat.set_shader_parameter(pair[0], pair[1])
+		if island.is_empty() and _over:
+			_over.queue_free()
+			_over = null
+			_over_key = Vector2i(999999, 999999)
+		return
+	var ikey: Vector2i = island.get("key", Vector2i.ZERO)
+	if ikey != _over_key or _over == null:
+		if _over:
+			_over.queue_free()
+		_over = Node3D.new()
+		add_child(_over)
+		_over_key = ikey
+		_over_rng.seed = hash(ikey)
+		# One tuft per few square metres of the island, fewer on weak phones
+		var area := PI * pow(float(island.radius), 2.0)
+		var most := int(lerpf(16000.0, 60000.0, float(Quality.PRESETS[main.quality].get("veg", 0.7))))
+		_over_left = mini(int(area / 2.2), most)
+	_over.visible = true
+	for pair in [["near_dist", 4000.0], ["far_dist", 5000.0], ["per_chunk", 1000000.0]]:
+		_grass_mat.set_shader_parameter(pair[0], pair[1])
+	if _over_left > 0:
+		_grow_overview(island, mini(_over_left, 3000))  # a slice a frame
+
+func _grow_overview(island: Dictionary, tries: int) -> void:
+	_over_left -= tries
+	var ipos: Vector3 = island.pos
+	var reach := float(island.radius) * 1.1
+	var sight := Vector2(1e9, 1e9)
+	if String(island.get("kind", "")) != "island":
+		var s: Vector3 = main._islands.spot(island, 1.0, maxf(3.0, float(island.radius) * 0.15))
+		sight = Vector2(s.x - ipos.x, s.z - ipos.z)
+	var grass: Array[Transform3D] = []
+	var flowers: Array[Transform3D] = []
+	for i in tries:
+		var p := Vector2.from_angle(_over_rng.randf() * TAU) * sqrt(_over_rng.randf()) * reach
+		if p.distance_to(sight) < 7.0:
+			continue
+		var y: float = main._islands.height(island, p.x, p.y)
+		if y < 1.32 or main._islands._slope(island, p.x, p.y) > 0.98:
+			continue
+		var sc := _over_rng.randf_range(0.75, 1.32) * OVER_SIZE
+		var turn := Basis(Vector3.UP, _over_rng.randf() * TAU).scaled(Vector3(sc, sc * 0.6, sc))
+		grass.append(Transform3D(turn, Vector3(p.x, y - 0.08, p.y)))
+		if i % 22 == 0 and y > 1.75:
+			flowers.append(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 1.8), Vector3(p.x, y + 0.34 * sc * 0.6, p.y)))
+	for part in [[grass, _blade_mesh, _grass_mat], [flowers, _flower_mesh, _flower_mat]]:
+		var spots: Array = part[0]
+		if spots.is_empty():
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = part[1]
+		mm.instance_count = spots.size()
+		for i in spots.size():
+			mm.set_instance_transform(i, spots[i])
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = mm
+		node.position = ipos
+		node.material_override = part[2]
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_over.add_child(node)
+
 func clear_chunks() -> void:
 	for cell in _chunks.keys():
 		var ch: Dictionary = _chunks[cell]

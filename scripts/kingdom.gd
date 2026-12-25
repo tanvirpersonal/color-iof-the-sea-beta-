@@ -86,6 +86,7 @@ var _next_gather := 0
 var view_focus := Vector3.ZERO
 var view_yaw := 0.0
 var view_dist := 34.0
+var view_tilt := 52.0  # degrees above the horizon: 25 (side on) to 88 (straight down)
 
 # Shared lightweight PBR materials
 var _mat_stone := StandardMaterial3D.new()
@@ -364,7 +365,7 @@ func enter_build_mode(type_id := "") -> void:
 	main._camera.spyglass = false
 	_rebuild_ghost()
 	var spec: Dictionary = CATALOG[selected_type]
-	main._ui.say("Drag to move the marker, pick a card, then tap Build" if main._ui.touch else
+	main._ui.say("Drag to move  ·  Two fingers: turn, zoom, tilt" if main._ui.touch else
 		"Build Mode: %s (%s) — Space: Build · R: Rotate · B/Esc: Exit" % [String(spec.name), cost_text(spec.cost)])
 
 func exit_build_mode() -> void:
@@ -392,14 +393,22 @@ func pan(drag: Vector2) -> void:
 	move_view(view_focus - Vector3(drag.x, 0.0, drag.y).rotated(Vector3.UP, view_yaw) * step)
 
 func zoom_view(factor: float) -> void:
-	view_dist = clampf(view_dist * factor, 18.0, 125.0)
+	# Far enough out to take in the whole island
+	var most := maxf(125.0, float(main._adventure.island.get("radius", 100.0)) * 2.4)
+	view_dist = clampf(view_dist * factor, 18.0, most)
+
+func turn_view(radians: float) -> void:
+	view_yaw = fposmod(view_yaw + radians, TAU)
+
+func tilt_view(degrees: float) -> void:
+	view_tilt = clampf(view_tilt + degrees, 25.0, 88.0)
 
 # Jump to the spot of ground under a tap
 func tap_view(screen: Vector2) -> void:
 	var cam: Camera3D = main._camera._camera
 	var from := cam.project_ray_origin(screen)
 	var dir := cam.project_ray_normal(screen)
-	for i in range(1, 400):
+	for i in range(1, 1500):
 		var p := from + dir * (i * 0.6)
 		if p.y <= _ground(p.x, p.z):
 			move_view(p)
@@ -407,9 +416,11 @@ func tap_view(screen: Vector2) -> void:
 
 func apply_view() -> void:
 	var cam: Camera3D = main._camera._camera
-	# Strategic island overview: steep, readable isometric angle rather than a captain-follow view.
-	var back := Vector3(0.0, 0.78, 0.626).rotated(Vector3.UP, view_yaw)
-	cam.global_position = view_focus + back * view_dist
+	var tilt := deg_to_rad(view_tilt)
+	var back := Vector3(0.0, sin(tilt), cos(tilt)).rotated(Vector3.UP, view_yaw)
+	var eye := view_focus + back * view_dist
+	eye.y = maxf(eye.y, _ground(eye.x, eye.z) + 12.0)  # never inside a hill
+	cam.global_position = eye
 	cam.look_at(view_focus, Vector3.UP)
 
 var _icons := {}

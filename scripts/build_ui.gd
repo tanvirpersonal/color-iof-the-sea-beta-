@@ -86,6 +86,12 @@ func _input(event: InputEvent) -> void:
 		kg.zoom_view(0.9 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.1)
 		get_viewport().set_input_as_handled()
 		return
+	# Mouse: hold the right button and drag to turn and tilt
+	if real_mouse and event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+		kg.turn_view(-event.relative.x * 0.008)
+		kg.tilt_view(event.relative.y * 0.3)
+		get_viewport().set_input_as_handled()
+		return
 	var finger := 100
 	var down := false
 	var up := false
@@ -125,7 +131,11 @@ func _input(event: InputEvent) -> void:
 			for other in _fingers:
 				if other != finger:
 					var p: Vector2 = _fingers[other]
+					# Pinch zooms, twisting turns the island, sliding both up or down tilts
 					kg.zoom_view(old.distance_to(p) / maxf(at.distance_to(p), 1.0))
+					if old.distance_to(p) > 40.0:
+						kg.turn_view(wrapf((at - p).angle() - (old - p).angle(), -PI, PI))
+					kg.tilt_view((at.y - old.y) * 0.15)
 					break
 	elif up and _fingers.has(finger):
 		_fingers.erase(finger)
@@ -142,7 +152,7 @@ func _press_button(at: Vector2) -> bool:
 				"ROTATE": kg.rotate_blueprint()
 				"BREAK": kg.demolish_nearest_structure()
 				"GATHER": kg.gather()
-				"VIEW": kg.view_yaw = fposmod(kg.view_yaw + PI / 4.0, TAU)
+				"VIEW": kg.turn_view(PI / 4.0)
 				"EXIT": kg.exit_build_mode()
 			return true
 	for i in kg.ORDER.size():

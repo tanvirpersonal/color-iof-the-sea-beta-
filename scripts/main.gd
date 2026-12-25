@@ -262,7 +262,12 @@ func _process(delta: float) -> void:
 	_kingdom.update(delta, _time)
 	_adventure.update_spyglass(delta)
 	_islands.set_environment(Nature.wind_power, _wind_dir, Nature.light_dir(), _sun.light_color, Nature.night(), _horizon_col)
-	_meadow.update(delta, _camera._camera.global_position, _player.global_position, _adventure.ashore, _adventure.island, Nature.wind_power, Nature.night())
+	# Building looks at the whole island, so the close-up carpet round the captain
+	# (a visible patch from above) gives way to grass laid over all of it
+	var building := bool(_kingdom.build_mode)
+	_islands.set_overview(_kingdom.view_dist + float(_adventure.island.get("radius", 150.0)) * 2.0 if building else 0.0)
+	_meadow.show_overview(building, _adventure.island if _adventure.ashore else {})
+	_meadow.update(delta, _camera._camera.global_position, _player.global_position, _adventure.ashore and not building, _adventure.island, Nature.wind_power, Nature.night())
 	_tune_detail(delta)
 	var close := 0.0
 	for data in nearby_places:
@@ -720,6 +725,8 @@ func _update_look(storm: float, flash: float) -> void:
 	var thick := smoothstep(0.0, 0.7, _weather.fog)
 	_env.fog_light_color = horizon.lerp(mist, thick)
 	_env.fog_density = lerpf(0.0009, 0.004, storm) + _weather.fog * _weather.fog * 0.007
+	if _kingdom != null and bool(_kingdom.build_mode):
+		_env.fog_density *= 0.25  # keep the far shore clear from up high
 	_sky_mat.set_shader_parameter("mist_color", horizon.lerp(mist, thick))
 	_fog_banks.update(_last_delta, _ship.position, Nature.wind(), _weather.fog, mist)
 	_sky_mat.set_shader_parameter("cloudiness", _weather.cloud)

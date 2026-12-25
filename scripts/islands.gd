@@ -826,6 +826,19 @@ func outline(data: Dictionary) -> PackedVector2Array:
 		data.coast = points
 	return data.coast
 
+# How far the build camera has to see (0 = normal play). Bushes, rocks and
+# full trees then cover the whole island instead of only what is near the eye.
+var overview := 0.0
+
+func set_overview(distance: float) -> void:
+	if is_equal_approx(distance, overview):
+		return
+	var was := overview
+	overview = distance
+	var on := distance > 0.0
+	if on != (was > 0.0):
+		set_detail(1.0, 0.0)
+
 # sight: 1 in clear daylight, smaller when night or bad weather hides the distance.
 # limit: how far anything can be seen at all through fog (0 = no limit)
 func set_detail(sight: float, limit: float) -> void:
@@ -833,6 +846,11 @@ func set_detail(sight: float, limit: float) -> void:
 	if limit > 0.0:
 		lod_d = minf(lod_d, limit)
 	var imp_end := minf(_imp_far, limit) if limit > 0.0 else _imp_far
+	if overview > 0.0:  # looking down on the whole island: real trees everywhere
+		sight = 1.0
+		limit = 0.0
+		lod_d = overview
+		imp_end = maxf(_imp_far, overview + 40.0)
 	var i := _batches.size() - 1
 	while i >= 0:
 		var node := _batches[i]
@@ -852,6 +870,8 @@ func set_detail(sight: float, limit: float) -> void:
 				var reach: float = float(node.get_meta("reach", 0.0)) * sight
 				if limit > 0.0:
 					reach = minf(reach, limit) if reach > 0.0 else limit
+				if overview > 0.0 and reach > 0.0:
+					reach = maxf(reach, overview)
 				node.visibility_range_end = reach
 				node.visibility_range_end_margin = 15.0
 		i -= 1
