@@ -477,8 +477,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif (_adventure.ashore or _station == "") and _combat_ground.weapon != 0 and _camera.first_person:
 				_combat_ground.primary_attack()
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			if _adventure.ashore and _builder.active and event.pressed:
-				_builder.close()
+			if _adventure.ashore and _builder.active:
+				pass  # right drag turns the build view
 			elif _adventure.ashore or _station == "":
 				_combat_ground.set_secondary_hold(event.pressed)
 
