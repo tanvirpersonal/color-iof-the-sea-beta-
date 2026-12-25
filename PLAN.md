@@ -1,6 +1,6 @@
 # PLAN — Color of the Sea improvements
 
-**Progress: 76 of 76 done (100%)**
+**Progress: 77 of 77 done (100%)**
 
 | # | Task | File | Status |
 |---|---|---|---|
@@ -61,3 +61,4 @@
 | 74 | Video splash, main menu and loading screen | assets/10_title/island_bay.ogv | Done |
 | 75 | Video splash, main menu and loading screen | assets/10_title/title_font.ttf | Done |
 | 76 | Video splash, main menu and loading screen | assets/10_title/LICENSE.txt | Done |
+| 77 | Video splash, main menu and loading screen | scripts/title_screen.gd | Done |
