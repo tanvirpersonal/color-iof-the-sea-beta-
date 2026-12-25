@@ -36,6 +36,7 @@ var _player := preload("res://scripts/player.gd").new()
 var _mobile := OS.has_feature("mobile")
 var _touch: Control
 var _station := "helm"  # "helm" while steering, "cannon" while manning gun, "" while walking
+var _cursor_free := false
 var _action := Callable()
 var _horizon_col := Color(0.66, 0.76, 0.87)
 
@@ -115,6 +116,9 @@ func _notification(what: int) -> void:
 		var idx := AudioServer.get_bus_index("Master")
 		if idx >= 0:
 			AudioServer.set_bus_mute(idx, true)
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
 		_bg_paused = false
 		if _ambience:
@@ -288,9 +292,10 @@ func _update_captain(delta: float) -> void:
 	if _ui.is_open():
 		input = Vector2.ZERO
 	_player.sprinting = Input.is_key_pressed(KEY_SHIFT)
+	_camera.sprinting = _player.sprinting and input.length() > 0.1
 	_player.set_first_person(_camera.first_person)
-	# Release mouse cursor whenever a menu or chart is open
-	if (_ui.is_open() or not _camera.first_person) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	# Release mouse cursor whenever a menu, chart, build mode, or Alt free-cursor is active
+	if (_ui.is_open() or _builder.active or _ui.touch or _cursor_free) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_ship.helm = Vector2.ZERO
 	if not _adventure.ashore:
@@ -302,12 +307,13 @@ func _update_captain(delta: float) -> void:
 	_player.set_first_person(_camera.first_person or is_gunner)
 	var rifle_reloading: bool = _combat_ground.weapon == _combat_ground.WEAPON_RIFLE and _combat_ground.weapon_reload_ratio() < 0.99
 	_player.set_combat_state(_combat_ground.weapon, _combat_ground.blocking, _combat_ground.aiming, rifle_reloading, _camera.spyglass, is_gunner)
+	var combat_aim_lock: bool = (not _camera.first_person) and (_combat_ground.is_ads() or _combat_ground.blocking)
 	var prompt := ""
 	_action = Callable()
 	if _adventure.ashore:
-		var walk_yaw := _camera.yaw() if _camera.first_person else (_ship.heading + _camera.yaw())
+		var walk_yaw := _camera.yaw()
 		var direction := Vector3(input.x, 0, input.y).limit_length().rotated(Vector3.UP, walk_yaw)
-		_player.walk(delta, direction, _adventure.ground, 2.2, true)
+		_player.walk(delta, direction, _adventure.ground, 2.2, true, combat_aim_lock, walk_yaw)
 		_player.update_visuals(delta, false, true)
 		_adventure.explore(delta)
 		var found_land: Array = _adventure.land_action()
@@ -323,14 +329,16 @@ func _update_captain(delta: float) -> void:
 		if _camera.first_person:
 			_camera.follow_first_person(_player.position + Vector3(0, 1.62, 0), Basis.IDENTITY, _player.head_bob())
 		else:
-			_camera.follow(_player.position + Vector3(0, 1.55, 0), _ship.heading)
-			_camera.keep_clear(_adventure.terrain)
+			_camera.follow_walk(_player.position + Vector3(0, 1.54, 0), 0.0, input, _player.rotation.y, combat_aim_lock)
+			_camera.keep_clear(_adventure.terrain, 0.35)
 	elif _station == "helm":
 		_ship.helm = Vector2(-input.x, -input.y)
 		_player.rotation.y = 0.0
 		_player.update_visuals(delta, true, false)
 		prompt = "Captain View (Helm)  ·  A/D steer, W/S sails  ·  E: walk ship & interior" if _camera.first_person else "A/D steer, W/S sails  ·  E: walk deck & interior"
-		_action = func(): _station = ""
+		_action = func():
+			_station = ""
+			_camera.enter_walk_smooth(_player.rotation.y, _ship.heading)
 		var near_flotsam := _flotsam.nearby_prompt(_ship)
 		var near: Dictionary = _adventure.can_land()
 		var ghost: Dictionary = _adventure.derelict_in_reach()
@@ -350,6 +358,7 @@ func _update_captain(delta: float) -> void:
 			_camera.follow_first_person(eye, _ship.body.global_basis, _player.head_bob())
 		else:
 			_camera.follow(Vector3(_ship.position.x, float(_ship.model.spec().cam_height), _ship.position.z), _ship.heading)
+			_camera.keep_clear(Callable(), 1.65)
 	elif is_gunner:
 		# The ship still answers the wheel while gunning; dragging (or the mouse) aims
 		_ship.helm = Vector2(-input.x, -input.y)
@@ -368,10 +377,11 @@ func _update_captain(delta: float) -> void:
 		var kick := clampf((rel_t - _combat_naval.CANNON_RELOAD + 0.45) / 0.45, 0.0, 1.0)
 		_view_gun.position.z = kick * 0.45
 	else:
-		var move := Vector3(input.x, 0, input.y).limit_length().rotated(Vector3.UP, _camera.yaw())
+		var deck_yaw := _camera.yaw()
+		var move := Vector3(input.x, 0, input.y).limit_length().rotated(Vector3.UP, deck_yaw)
 		var deck_fn := func(x: float, z: float) -> float:
 			return _ship.model.deck_height(x, z, _player.position.y)
-		_player.walk(delta, move, deck_fn, 2.8, false)
+		_player.walk(delta, move, deck_fn, 2.8, false, combat_aim_lock, deck_yaw)
 		_player.update_visuals(delta, false, false)
 		var near_breach := _ship.model.nearest_active_breach(_player.position, _ship.breaches)
 		var near_gun := _ship.model.nearest_cannon(_player.position)
@@ -437,7 +447,9 @@ func _update_captain(delta: float) -> void:
 			var eye := _player.to_global(Vector3(0, 1.62, 0.0))
 			_camera.follow_first_person(eye, _ship.body.global_basis, _player.head_bob())
 		else:
-			_camera.follow(_player.global_position + Vector3(0, 1.55, 0), _ship.heading)
+			var min_deck_y := maxf(_player.global_position.y + 0.42, 1.15)
+			_camera.follow_walk(_player.global_position + Vector3(0, 1.54, 0), _ship.heading, input, _player.rotation.y, combat_aim_lock)
+			_camera.keep_clear(Callable(), min_deck_y)
 	if _touch:
 		_touch.can_use = _action.is_valid()
 		_touch.use_icon = _hud._icon
@@ -473,21 +485,29 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION:
 		if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 			var is_gunner: bool = _station == "cannon" and bool(_combat_naval.is_manning_cannon()) and not _adventure.ashore
-			if (_camera.first_person or is_gunner) and not _ui.touch and DisplayServer.get_name() != "headless":
+			var desktop_live := not _ui.touch and not _builder.active and DisplayServer.get_name() != "headless"
+			var was_captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+			if desktop_live and not was_captured:
+				_cursor_free = false
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+				if not is_gunner:
+					return  # first click enters GTA free-look cleanly without accidental swing/shot
 			if is_gunner:
 				_combat_naval.fire_manned_cannon()
 			elif _adventure.ashore and _builder.active:
 				pass  # the mouse drags the view; PLACE or Space builds
 			elif _station == "helm" and not _adventure.ashore and _camera.first_person:
 				_combat_naval.fire_broadside(_combat_naval.aimed_broadside_side(_ship, _camera))
-			elif (_adventure.ashore or _station == "") and _combat_ground.weapon != 0 and _camera.first_person:
+			elif (_adventure.ashore or _station == "") and _combat_ground.weapon != 0:
 				_combat_ground.primary_attack()
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
 			if _adventure.ashore and _builder.active:
 				pass  # right drag turns the build view
 			elif _adventure.ashore or _station == "":
 				_combat_ground.set_secondary_hold(event.pressed)
+				if event.pressed and _combat_ground.weapon != 0 and not _ui.touch and DisplayServer.get_name() != "headless":
+					_cursor_free = false
+					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _fire_or_attack() -> void:
 	if _adventure.ashore and _builder.active:
@@ -549,12 +569,13 @@ func toggle_captain_view() -> void:
 	var fp: bool = _camera.toggle_first_person(true)
 	_player.set_first_person(fp)
 	_ambience.spyglass_click(fp)
+	if not _ui.touch and not _ui.is_open() and not _builder.active and not _cursor_free and DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if fp:
-		if not _ui.touch and not _ui.is_open() and DisplayServer.get_name() != "headless":
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		_ui.say("Captain View (1st-Person) — E to walk decks & interior, C for 3rd-Person")
+	elif not _ui.touch:
+		_ui.say("3rd-Person View — Mouse: Free-Look  ·  Scroll: Zoom  ·  Alt: Cursor")
 	else:
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		_ui.say("3rd-Person Follow View")
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -613,6 +634,10 @@ func _press(key: int) -> void:
 		_builder.cycle(1)
 	elif key == KEY_C:
 		toggle_captain_view()
+	elif key == KEY_ALT and not _ui.touch and not _builder.active and DisplayServer.get_name() != "headless":
+		_cursor_free = not _cursor_free
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _cursor_free else Input.MOUSE_MODE_CAPTURED
+		_ui.say("Cursor free — click world or press Alt for free-look" if _cursor_free else "Free-Look Camera active")
 	elif key == KEY_P:
 		toggle_cannon_mode()
 	elif key == KEY_O:

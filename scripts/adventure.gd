@@ -385,7 +385,10 @@ func go_ashore() -> void:
 	player.get_parent().remove_child(player)
 	main.add_child(player)
 	player.position = landing
+	var inland_yaw := atan2(dir.x, dir.y)  # faces (-dir.x, -dir.y), straight inland
+	player.rotation.y = inland_yaw
 	player.scale = Vector3.ONE
+	main._camera.snap_behind(landing + Vector3(0, 1.54, 0), inland_yaw, 0.0)
 	_boat.position = landing + Vector3(dir.x, 0, dir.y) * 2.5
 	_boat.position.y = 0.0
 	_boat.rotation.y = atan2(dir.x, dir.y)
@@ -434,6 +437,8 @@ func board() -> void:
 	main._ship.body.add_child(player)
 	player.scale = Vector3.ONE / main._ship.body.scale.x
 	main._stand_at("gangway")
+	player.rotation.y = 0.0
+	main._camera.snap_behind(player.global_position + Vector3(0, 1.54, 0), 0.0, main._ship.heading)
 
 func ground(x: float, z: float) -> float:
 	var h: float = main._islands.height(island, x - island.pos.x, z - island.pos.z)

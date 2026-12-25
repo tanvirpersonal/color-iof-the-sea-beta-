@@ -323,13 +323,18 @@ func update_visuals(delta: float, at_helm: bool, ashore: bool) -> void:
 
 # height_at(x, z) returns the ground height, or -INF where one cannot stand.
 # max_rise is the steepest slope that can be climbed.
-func walk(delta: float, direction: Vector3, height_at: Callable, max_rise: float, ashore := false) -> void:
+# When lock_facing is true (e.g. 3rd-person over-the-shoulder ADS / cutlass parry),
+# the captain smoothly faces face_yaw even while strafing.
+func walk(delta: float, direction: Vector3, height_at: Callable, max_rise: float, ashore := false, lock_facing := false, face_yaw := 0.0) -> void:
 	var moving := direction.length() > 0.1
 	_moving = moving
-	var run_mult := 1.55 if (moving and sprinting and ashore) else 1.0
+	var run_mult := 1.55 if (moving and sprinting and ashore and not lock_facing) else 1.0
+	if lock_facing:
+		rotation.y = lerp_angle(rotation.y, face_yaw, 1.0 - exp(-16.0 * delta))
 	if moving:
 		var scale_factor := maxf(global_basis.get_scale().x, 0.1)
-		rotation.y = lerp_angle(rotation.y, atan2(-direction.x, -direction.z), 1.0 - exp(-12.0 * delta))
+		if not lock_facing:
+			rotation.y = lerp_angle(rotation.y, atan2(-direction.x, -direction.z), 1.0 - exp(-12.0 * delta))
 		var left := SPEED * (1.6 if ashore else 1.0) * run_mult * delta / scale_factor
 		while left > 0.0:
 			var step := minf(left, 0.08)

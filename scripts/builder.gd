@@ -174,6 +174,8 @@ func open() -> void:
 	if _cards.is_empty():
 		_build_screen()
 	active = true
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_removing = false
 	_fingers.clear()
 	_stroke.clear()
