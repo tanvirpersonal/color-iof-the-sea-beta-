@@ -16,10 +16,13 @@ func _input(event: InputEvent) -> void:
 		_stats = not _stats
 var _t := 0.0
 var _spy_info := {}  # {name, subtitle, dist, progress, discovered}
+var _chip_box := StyleBoxFlat.new()
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chip_box.set_border_width_all(1)
+	_chip_box.set_corner_radius_all(10)
 
 func pulse(hurt: bool, text: String) -> void:
 	_note = text
@@ -60,12 +63,9 @@ const RED := Color(0.88, 0.24, 0.20)
 const RANGE := 680.0  # metres from the ship to the rim of the little map (real-scale islands)
 
 func _chip(rect: Rect2, fill := CHIP, border := Color(GOLD, 0.35)) -> void:
-	var box := StyleBoxFlat.new()
-	box.bg_color = fill
-	box.border_color = border
-	box.set_border_width_all(1)
-	box.set_corner_radius_all(10)
-	draw_style_box(box, rect)
+	_chip_box.bg_color = fill
+	_chip_box.border_color = border
+	draw_style_box(_chip_box, rect)
 
 func _text(at: Vector2, text: String, px: int, col := Color.WHITE, centred := false) -> void:
 	var font := ThemeDB.fallback_font
@@ -217,10 +217,10 @@ func _key_hints() -> void:
 		]
 	elif main._adventure.ashore:
 		rows = [
-			["W A S D", "Walk  (Shift: Sprint)"],
-			["1 / 2 / 3", "Cutlass / Rifle / Heal"],
-			["B / N", "Build Base / Kingdom"],
-			["Space / E / M", "Attack / Use / Map"],
+			["W A S D / Space", "Walk · Shift: Run · Jump/Climb"],
+			["1 / 2 / Click", "Cutlass / Rifle / Attack"],
+			["B / N / 3", "Build / Kingdom / Heal"],
+			["E / C / Alt", "Use / View / Free Cursor"],
 		]
 	elif main._station == "cannon":
 		rows = [
@@ -238,9 +238,9 @@ func _key_hints() -> void:
 		]
 	else:
 		rows = [
-			["W A S D", "Walk decks & Gun Deck"],
-			["1 / 2 / Space", "Cutlass / Rifle / Attack"],
-			["C / E", "1st-person / Man Gun"],
+			["W A S D / Space", "Walk decks · Jump / Climb"],
+			["1 / 2 / Click", "Cutlass / Rifle / Attack"],
+			["C / E / Alt", "View / Man Gun / Cursor"],
 			["Q / L / M", "Spy / Lantern / Chart"],
 		]
 	for i in rows.size():

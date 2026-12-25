@@ -142,6 +142,9 @@ func _exit_tree() -> void:
 	IslandKit.cleanup()
 
 var _tune_in := 0.0
+var _env_timer := 1.0
+var _nearby_timer := 1.0
+var _nearby_cache: Array = []
 
 # Once a second, spend less on detail that the dark, rain or fog would hide anyway,
 # and smoothly govern 3D render scale on mobile devices to hold smooth frame rates.
@@ -218,6 +221,7 @@ func set_quality(level: int) -> void:
 	if _fog_banks:
 		_fog_banks.set_bank_count(int(preset.get("fog_banks", 12)))
 	_trim_shadows(_ship)
+	_trim_shadows(_player)
 	# Two shadow slices instead of four, and simpler shapes for distant models
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	get_viewport().mesh_lod_threshold = 3.0 if quality <= 1 else 2.0
@@ -243,13 +247,17 @@ func _process(delta: float) -> void:
 	_ship.sail_step(delta, _time, player_local, roaming)
 	_wake.update(delta, _ship, _time, _weather.storm)
 	_water_mat.set_shader_parameter("ship", _wake.ship_data)
-	_water_mat.set_shader_parameter("ship_hull", _ship.model.hull_cutout_uniform(_ship.body.scale.x))
+	_water_mat.set_shader_parameter("ship_hull", Vector4.ZERO if _adventure.ashore else _ship.model.hull_cutout_uniform(_ship.body.scale.x))
 	_sounds.update(delta, _ship, _weather.storm)
 	_islands.update(_ship.position)
 	_islands.animate(delta, _time, _weather.storm, _adventure.game.data.looted)
 	_water_mat.set_shader_parameter("islands", _islands.nearest_water_islands(_ship.position))
 	_water_mat.set_shader_parameter("coast_map", _islands.coast_map(_ship.position))
-	var nearby_places := _adventure.nearby(1)
+	_nearby_timer += delta
+	if _nearby_timer >= 0.20 or _nearby_cache.is_empty():
+		_nearby_timer = 0.0
+		_nearby_cache = _adventure.nearby(1)
+	var nearby_places := _nearby_cache
 	_wildlife.update(delta, _time, _ship, nearby_places, _weather.storm)
 	_flotsam.update(delta, _time, _ship, _islands, _adventure.game.data.flotsam)
 	var crash: float = 0.0 if paused else _islands.collide(_ship)
@@ -265,7 +273,10 @@ func _process(delta: float) -> void:
 		_combat_ground.update(delta)  # nobody fights while you build
 	_kingdom.update(delta, _time)
 	_adventure.update_spyglass(delta)
-	_islands.set_environment(Nature.wind_power, _wind_dir, Nature.light_dir(), _sun.light_color, Nature.night(), _horizon_col)
+	_env_timer += delta
+	if _env_timer >= 0.10:
+		_env_timer = 0.0
+		_islands.set_environment(Nature.wind_power, _wind_dir, Nature.light_dir(), _sun.light_color, Nature.night(), _horizon_col)
 	# Building looks at the whole island, so the close-up carpet round the captain
 	# (a visible patch from above) gives way to grass laid over all of it
 	var building := bool(_kingdom.build_mode)
@@ -284,6 +295,7 @@ func _build_left() -> float:
 
 func _stand_at(station: String) -> void:
 	_player.position = _ship.model.station_pos(station)
+	_player.reset_motion()
 
 func _update_captain(delta: float) -> void:
 	var input := Vector2(Input.get_axis("turn_left", "turn_right"), Input.get_axis("sail_up", "sail_down"))
@@ -653,8 +665,18 @@ func _press(key: int) -> void:
 		Nature.clock = fposmod(Nature.clock + 0.25, 1.0)  # skip six hours
 	elif key == KEY_E and _action.is_valid():
 		_action.call()
-	elif key == KEY_SPACE:
+	elif key == -101:
+		# Mobile touch JUMP button
+		if _adventure.ashore or _station == "":
+			_player.request_jump()
+	elif key == -102:
+		# Mobile touch FIRE / ATTACK button (separate from JUMP)
 		_fire_or_attack()
+	elif key == KEY_SPACE:
+		if (_adventure.ashore or _station == "") and not _builder.active:
+			_player.request_jump()
+		else:
+			_fire_or_attack()
 	elif key in [KEY_1, KEY_2, KEY_3] and _station == "helm" and not _adventure.ashore:
 		# At the wheel there is no hand weapon to draw, so these pick the weather
 		_weather.pick({KEY_1: "Clear", KEY_2: "Rain", KEY_3: "Storm"}[key])
@@ -676,7 +698,10 @@ func _press(key: int) -> void:
 		else:
 			_combat_ground.manual_reload()
 	elif key == KEY_F:
-		_ship.sail = 0.0 if _ship.sail > 0.05 else 1.0
+		if _adventure.ashore or _station == "":
+			_fire_or_attack()
+		else:
+			_ship.sail = 0.0 if _ship.sail > 0.05 else 1.0
 	elif key == KEY_X:
 		_toggle_anchor()
 	elif key == KEY_0:
@@ -790,8 +815,8 @@ func _water_mesh() -> ArrayMesh:
 	var x := 0.0
 	var step := CELL
 	while x < _water_far:
-		if x > 105.0:
-			step *= 1.11
+		if x > 88.0:
+			step *= 1.135
 		x += step
 		coords.append(x)
 		coords.push_front(-x)

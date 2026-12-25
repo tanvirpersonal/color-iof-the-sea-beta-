@@ -23,6 +23,12 @@ const MEADOW_FAR := 125.0
 const MEADOW_FAR_DENSITY := 0.0
 
 var _cells := {}  # Vector2i -> Node3D or null
+var _cells_rev := 0
+var _water_isl_cache := PackedVector4Array()
+var _water_isl_pos := Vector2(1e9, 1e9)
+var _water_isl_rev := -1
+var _coast_pos := Vector2(1e9, 1e9)
+var _coast_rev := -1
 var _batches: Array[MultiMeshInstance3D] = []
 var _island_lights: Array[OmniLight3D] = []
 var _queue: Array[Vector2i] = []
@@ -97,6 +103,7 @@ func update(pos: Vector3) -> void:
 						_lighthouse_light = null
 					node.queue_free()
 				_cells.erase(key)
+				_cells_rev += 1
 		_queue.clear()
 		for x in range(c.x - RANGE, c.x + RANGE + 1):
 			for y in range(c.y - RANGE, c.y + RANGE + 1):
@@ -107,6 +114,7 @@ func update(pos: Vector3) -> void:
 	while not _queue.is_empty():
 		var key: Vector2i = _queue.pop_front()
 		_cells[key] = _make(key)
+		_cells_rev += 1
 		if _cells[key]:
 			break
 
@@ -158,19 +166,26 @@ func animate(delta: float, time: float, storm: float, looted: Dictionary) -> voi
 
 # Up to 8 nearest real islands as Vector4(x, z, radius, active) for water.gdshader shallows & surf
 func nearest_water_islands(ship_pos: Vector3) -> PackedVector4Array:
+	var sp2 := Vector2(ship_pos.x, ship_pos.z)
+	if _water_isl_rev == _cells_rev and sp2.distance_squared_to(_water_isl_pos) < 100.0 and _water_isl_cache.size() == 8:
+		return _water_isl_cache
+	_water_isl_pos = sp2
+	_water_isl_rev = _cells_rev
 	var list := []
 	for island in _cells.values():
 		if island == null or not island.has_meta("radius"):
 			continue
-		var d := Vector2(island.position.x - ship_pos.x, island.position.z - ship_pos.z).length()
+		var d := Vector2(island.position.x - ship_pos.x, island.position.z - ship_pos.z).length_squared()
 		list.append([d, island.position.x, island.position.z, float(island.get_meta("radius"))])
 	list.sort_custom(func(a, b): return a[0] < b[0])
 	var out := PackedVector4Array()
+	out.resize(8)
 	for i in 8:
 		if i < list.size():
-			out.append(Vector4(list[i][1], list[i][2], list[i][3], 1.0))
+			out[i] = Vector4(list[i][1], list[i][2], list[i][3], 1.0)
 		else:
-			out.append(Vector4.ZERO)
+			out[i] = Vector4.ZERO
+	_water_isl_cache = out
 	return out
 
 const COAST_STEPS := 64
@@ -193,10 +208,15 @@ func _coastline(data: Dictionary) -> PackedFloat32Array:
 
 # One row per island, in the same order as nearest_water_islands()
 func coast_map(ship_pos: Vector3) -> ImageTexture:
+	var sp2 := Vector2(ship_pos.x, ship_pos.z)
+	if _coast_rev == _cells_rev and sp2.distance_squared_to(_coast_pos) < 100.0:
+		return _coast_tex
+	_coast_pos = sp2
+	_coast_rev = _cells_rev
 	var list := []
 	for island in _cells.values():
 		if island != null and island.has_meta("radius"):
-			var d := Vector2(island.position.x - ship_pos.x, island.position.z - ship_pos.z).length()
+			var d := Vector2(island.position.x - ship_pos.x, island.position.z - ship_pos.z).length_squared()
 			list.append([d, island.get_meta("info")])
 	list.sort_custom(func(a, b): return a[0] < b[0])
 	var rows := []
@@ -655,6 +675,8 @@ func _batch_lod(island: Node3D, mesh_near: Mesh, mesh_imp: Mesh, spots: Array[Tr
 		n_near.set_meta("lod_role", "near")
 		n_near.visibility_range_end = _tree_lod
 		n_near.visibility_range_end_margin = 16.0
+		if _shader_tier <= 1:
+			n_near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		island.add_child(n_near)
 		_batches.append(n_near)
 

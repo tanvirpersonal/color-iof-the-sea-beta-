@@ -92,9 +92,9 @@ void fragment() {
 	float detail = mix(0.3, 1.0, wind_power) / (1.0 + dist * 0.006);
 	vec3 n = normalize(normalize(wave_normal) + vec3(rip.x, 0.0, rip.y) * detail);
 
-	// Slope of the ship's own waves (bounded so open-ocean pixels skip 3x evaluations)
+	// Slope of the ship's own waves (bounded so open-ocean & distant pixels skip 3x evaluations)
 	float sw = 0.0;
-	if (water_quality >= 1) {
+	if (water_quality >= 1 && (water_quality >= 2 || dist < 115.0)) {
 		vec2 sdiff = uv - ship.xy;
 		float max_sw2 = water_quality == 1 ? 5625.0 : 25600.0;
 		if (dot(sdiff, sdiff) < max_sw2) {
@@ -110,10 +110,11 @@ void fragment() {
 	float ndv2 = ndv * ndv;
 	float fresnel = 0.02 + 0.98 * (ndv2 * ndv2 * ndv);
 	vec3 refl = reflect(-view, n);
-	vec3 sky = mix(horizon_color, zenith_color, pow(max(refl.y, 0.0), 0.45));
+	float sky_t = water_quality <= 1 ? sqrt(max(refl.y, 0.0)) : pow(max(refl.y, 0.0), 0.45);
+	vec3 sky = mix(horizon_color, zenith_color, sky_t);
 
 	float noise = texture(foam_noise, (drift - run * 1.2) / 11.0).r;
-	float fine_foam = water_quality >= 1 ? texture(foam_noise, drift / 3.2 + wave_time * 0.02).r : noise;
+	float fine_foam = (water_quality >= 2 || (water_quality == 1 && dist < 140.0)) ? texture(foam_noise, drift / 3.2 + wave_time * 0.02).r : noise;
 
 	// Tropical coastal shallows & animated shoreline surf (fast bounding reject skips >90% of ocean pixels!)
 	float shallow = 0.0;

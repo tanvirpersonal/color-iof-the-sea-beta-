@@ -1,7 +1,10 @@
 extends Node3D
 # Wake behind the stern, hull foam collar, and bow spray — adapts automatically to whichever ship model is active!
 
+const QUAD_CORNERS := [[0, 0], [1, 0], [0, 1], [1, 0], [1, 1], [0, 1]]
+
 var _sprays: Array[GPUParticles3D] = []
+var _strip_timer := 0.0
 var _life := 5.0  # seconds a stretch of foam lasts
 var _across := 6
 var _collar_segs := 20 if OS.has_feature("mobile") else 28
@@ -67,19 +70,24 @@ func _update_trail(delta: float, ship: Node3D, time: float, light: float, forwar
 	if ship.speed > 0.45 and (_path.is_empty() or head.pos.distance_to(_path[0].pos) > step_dist):
 		_path.push_front(head.duplicate())
 	if _path.is_empty() and ship.speed <= 0.45:
-		_strip.clear_surfaces()
+		if _strip.get_surface_count() > 0:
+			_strip.clear_surfaces()
 		return
-	_strip.clear_surfaces()
 	_strip_mat.set_shader_parameter("waves", Waves.params())
 	_strip_mat.set_shader_parameter("wave_time", time)
 	_strip_mat.set_shader_parameter("light", light)
+	_strip_timer += delta
+	if _strip_timer < 0.032 and _strip.get_surface_count() > 0:
+		return
+	_strip_timer = 0.0
+	_strip.clear_surfaces()
 	var points: Array = [head] + _path
 	if points.size() < 2:
 		return
 	_strip.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in points.size() - 1:
 		for j in _across:
-			for corner in [[0, 0], [1, 0], [0, 1], [1, 0], [1, 1], [0, 1]]:
+			for corner in QUAD_CORNERS:
 				var point: Dictionary = points[i + corner[1]]
 				var x: float = (j + corner[0]) * 2.0 / _across - 1.0
 				var age: float = point.age / _life

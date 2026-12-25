@@ -388,6 +388,7 @@ func go_ashore() -> void:
 	var inland_yaw := atan2(dir.x, dir.y)  # faces (-dir.x, -dir.y), straight inland
 	player.rotation.y = inland_yaw
 	player.scale = Vector3.ONE
+	player.reset_motion()
 	main._camera.snap_behind(landing + Vector3(0, 1.54, 0), inland_yaw, 0.0)
 	_boat.position = landing + Vector3(dir.x, 0, dir.y) * 2.5
 	_boat.position.y = 0.0
@@ -438,13 +439,14 @@ func board() -> void:
 	player.scale = Vector3.ONE / main._ship.body.scale.x
 	main._stand_at("gangway")
 	player.rotation.y = 0.0
+	player.reset_motion()
 	main._camera.snap_behind(player.global_position + Vector3(0, 1.54, 0), 0.0, main._ship.heading)
 
 func ground(x: float, z: float) -> float:
 	var h: float = main._islands.height(island, x - island.pos.x, z - island.pos.z)
 	if main._islands.blocked(island, x, z) and Vector2(x - landing.x, z - landing.z).length() > 3.0:
 		return INF  # a tree or a boulder stands here
-	return h if h > -0.2 else -INF
+	return h if h > -0.52 else -INF
 
 func terrain(x: float, z: float) -> float:
 	return main._islands.height(island, x - island.pos.x, z - island.pos.z)

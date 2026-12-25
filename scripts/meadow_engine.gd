@@ -23,12 +23,19 @@ var _flower_mesh: SphereMesh
 var _chunks := {}  # Vector2i(cx, cz) -> Dictionary {node, flower_node, mm, rect}
 var _center_cell := Vector2i(999999, 999999)
 var _active_island_key := Vector2i(999999, 999999)
-var _per_chunk := 480
+var _per_chunk := 280
+var _grid_r := 3
 
 var _trail_img := Image.create(TRAIL_SIZE, TRAIL_SIZE, false, Image.FORMAT_RF)
 var _trail_tex: ImageTexture
 var _trail_origin := Vector2.ZERO
+var _trail_cells := {}  # Vector2i -> float (sparse active cells: O(active) instead of O(16384)!)
+var _trail_dirty := false
+var _trail_upload_timer := 0.0
 var _fade_timer := 0.0
+var _last_lod_eye := Vector2(1e9, 1e9)
+var _last_chunk_count := -1
+var _env_timer := 0.0
 
 func setup(owner_node: Node) -> void:
 	main = owner_node
@@ -55,11 +62,13 @@ func setup(owner_node: Node) -> void:
 	apply_quality(Quality.PRESETS[main.quality])
 
 func apply_quality(preset: Dictionary) -> void:
-	var veg := float(preset.get("veg", 0.7))
-	# Scales cleanly from ~160 tufts/chunk on budget Android Very Low up to 620 tufts/chunk on Ultra!
-	var new_count := clampi(int(lerpf(160.0, 620.0, veg)), 140, 640)
-	if new_count != _per_chunk:
+	var veg := float(preset.get("veg", 0.55))
+	var new_r := 3 if veg <= 0.65 else GRID_R
+	# Scales cleanly from 120 tufts/chunk on Very Low -> ~270 on Medium (Intel iGPU) -> 460 on Ultra
+	var new_count := clampi(int(lerpf(120.0, 460.0, veg)), 110, 480)
+	if new_count != _per_chunk or new_r != _grid_r:
 		_per_chunk = new_count
+		_grid_r = new_r
 		clear_chunks()
 	_grass_mat.set_shader_parameter("per_chunk", float(_per_chunk))
 
@@ -175,23 +184,33 @@ func update(delta: float, cam_pos: Vector3, player_pos: Vector3, ashore: bool, i
 		_active_island_key = ikey
 		clear_chunks()
 		_trail_origin = Vector2(player_pos.x, player_pos.z)
+		_trail_cells.clear()
 		_trail_img.fill(Color(0.0, 0.0, 0.0, 1.0))
 		_trail_tex.update(_trail_img)
+		_trail_dirty = false
+		_last_lod_eye = Vector2(1e9, 1e9)
+		_env_timer = 1.0
 
-	# Keep Stylized Meadow palette responsive to day/sunset/night & wind
-	var day_tint := Color.WHITE.lerp(Color(0.32, 0.44, 0.66), night)
-	_grass_mat.set_shader_parameter("base_color", Color("#24551f") * day_tint)
-	_grass_mat.set_shader_parameter("tip_color", Color("#7dac3e") * day_tint)
-	_grass_mat.set_shader_parameter("wind_power", wind_power)
+	# Keep Stylized Meadow palette responsive to day/sunset/night & wind (throttled to 10 Hz)
+	_env_timer += delta
+	if _env_timer >= 0.10:
+		_env_timer = 0.0
+		var day_tint := Color.WHITE.lerp(Color(0.32, 0.44, 0.66), night)
+		_grass_mat.set_shader_parameter("base_color", Color("#24551f") * day_tint)
+		_grass_mat.set_shader_parameter("tip_color", Color("#7dac3e") * day_tint)
+		_grass_mat.set_shader_parameter("wind_power", wind_power)
+		_grass_mat.set_shader_parameter("trail_center", _trail_origin)
+		_grass_mat.set_shader_parameter("trail_span", TRAIL_SPAN)
+		_flower_mat.albedo_color = Color("#fffdf2") * day_tint
 	_grass_mat.set_shader_parameter("actor_pos", player_pos)
-	_grass_mat.set_shader_parameter("trail_center", _trail_origin)
-	_grass_mat.set_shader_parameter("trail_span", TRAIL_SPAN)
-	_flower_mat.albedo_color = Color("#fffdf2") * day_tint
 
 	# Recenter trail window smoothly if player hikes far across a 390m real-scale island
 	if Vector2(player_pos.x, player_pos.z).distance_to(_trail_origin) > TRAIL_SPAN * 0.36:
 		_trail_origin = Vector2(player_pos.x, player_pos.z)
+		_trail_cells.clear()
 		_trail_img.fill(Color(0.0, 0.0, 0.0, 1.0))
+		_trail_dirty = true
+		_grass_mat.set_shader_parameter("trail_center", _trail_origin)
 
 	_update_trail(player_pos, delta)
 	_stream_chunks(player_pos, island)
@@ -202,7 +221,7 @@ func _stream_chunks(player_pos: Vector3, island: Dictionary) -> void:
 	if cell != _center_cell:
 		_center_cell = cell
 		for k in _chunks.keys():
-			if absi(k.x - cell.x) > GRID_R or absi(k.y - cell.y) > GRID_R:
+			if absi(k.x - cell.x) > _grid_r or absi(k.y - cell.y) > _grid_r:
 				var old: Dictionary = _chunks[k]
 				if is_instance_valid(old.node):
 					(old.node as Node3D).queue_free()
@@ -210,15 +229,15 @@ func _stream_chunks(player_pos: Vector3, island: Dictionary) -> void:
 					(old.flower_node as Node3D).queue_free()
 				_chunks.erase(k)
 
-	# Build up to 6 new chunks per frame (instantaneous on landing, stutter-free while sprinting!)
+	# Build at most 3 new chunks per frame so sprinting across hills stays completely stutter-free
 	var built := 0
-	for dz in range(-GRID_R, GRID_R + 1):
-		for dx in range(-GRID_R, GRID_R + 1):
+	for dz in range(-_grid_r, _grid_r + 1):
+		for dx in range(-_grid_r, _grid_r + 1):
 			var c := Vector2i(cell.x + dx, cell.y + dz)
 			if not _chunks.has(c):
 				_chunks[c] = _make_chunk(c, island)
 				built += 1
-				if built >= 12:
+				if built >= 3:
 					return
 
 func _make_chunk(cell: Vector2i, island: Dictionary) -> Dictionary:
@@ -273,6 +292,8 @@ func _make_chunk(cell: Vector2i, island: Dictionary) -> Dictionary:
 	gnode.position = centre
 	gnode.material_override = _grass_mat
 	gnode.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	gnode.visibility_range_end = FAR + 14.0
+	gnode.visibility_range_end_margin = 10.0
 	add_child(gnode)
 
 	var fnode: MultiMeshInstance3D = null
@@ -297,13 +318,21 @@ func _update_trail(p: Vector3, dt: float) -> void:
 	if dt <= 0.0:
 		return
 	_fade_timer += dt
+	_trail_upload_timer += dt
 	if _fade_timer >= 0.25:
 		_fade_timer = 0.0
-		for x in TRAIL_SIZE:
-			for y in TRAIL_SIZE:
-				var v := _trail_img.get_pixel(x, y).r
-				if v > 0.0:
-					_trail_img.set_pixel(x, y, Color(maxf(v - 0.02, 0.0), 0.0, 0.0, 1.0))
+		if not _trail_cells.is_empty():
+			var dead: Array[Vector2i] = []
+			for q in _trail_cells.keys():
+				var nv := maxf(float(_trail_cells[q]) - 0.02, 0.0)
+				_trail_img.set_pixel(q.x, q.y, Color(nv, 0.0, 0.0, 1.0))
+				if nv <= 0.001:
+					dead.append(q)
+				else:
+					_trail_cells[q] = nv
+			for q in dead:
+				_trail_cells.erase(q)
+			_trail_dirty = true
 	var uv := (Vector2(p.x, p.z) - _trail_origin) / TRAIL_SPAN + Vector2(0.5, 0.5)
 	var c := Vector2i(int(uv.x * TRAIL_SIZE), int(uv.y * TRAIL_SIZE))
 	for ox in range(-1, 2):
@@ -311,11 +340,21 @@ func _update_trail(p: Vector3, dt: float) -> void:
 			var q := c + Vector2i(ox, oy)
 			if q.x >= 0 and q.y >= 0 and q.x < TRAIL_SIZE and q.y < TRAIL_SIZE:
 				var stamp := 1.0 if (ox == 0 and oy == 0) else 0.7
-				if stamp > _trail_img.get_pixel(q.x, q.y).r:
+				var prev := float(_trail_cells.get(q, 0.0))
+				if stamp > prev + 0.01:
+					_trail_cells[q] = stamp
 					_trail_img.set_pixel(q.x, q.y, Color(stamp, 0.0, 0.0, 1.0))
-	_trail_tex.update(_trail_img)
+					_trail_dirty = true
+	if _trail_dirty and _trail_upload_timer >= 0.08:
+		_trail_upload_timer = 0.0
+		_trail_dirty = false
+		_trail_tex.update(_trail_img)
 
 func _update_lod(eye: Vector2) -> void:
+	if eye.distance_squared_to(_last_lod_eye) < 2.25 and _chunks.size() == _last_chunk_count:
+		return
+	_last_lod_eye = eye
+	_last_chunk_count = _chunks.size()
 	for ch in _chunks.values():
 		var mm = ch.mm
 		if mm == null or not is_instance_valid(ch.node):

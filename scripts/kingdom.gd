@@ -861,6 +861,8 @@ func spawn_friendly_guards(island: Dictionary) -> void:
 		return
 	var kd := kingdom_for(island.key)
 	var bp: Array = kd.get("banner_pos", [0.0, 2.0, 0.0])
+	if bp.size() < 3:
+		bp = [0.0, 2.0, 0.0]
 	var centre := Vector3(island.pos) + Vector3(float(bp[0]), float(bp[1]), float(bp[2]))
 	for i in 2:
 		var off := Vector3(2.6 if i == 0 else -2.6, 0.0, 1.8)

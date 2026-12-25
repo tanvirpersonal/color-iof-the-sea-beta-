@@ -49,6 +49,10 @@ static func draw(c: CanvasItem, name: String, p: Vector2, r: float, col := Color
 			line.call([Vector2(0, -0.8), Vector2(0, 0.6)])
 			line.call([Vector2(-0.5, 0.15), Vector2(0, 0.65), Vector2(0.5, 0.15)])
 			line.call([Vector2(-0.8, 0.95), Vector2(0.8, 0.95)])
+		"up":
+			line.call([Vector2(0, 0.75), Vector2(0, -0.65)])
+			line.call([Vector2(-0.52, -0.15), Vector2(0, -0.7), Vector2(0.52, -0.15)])
+			line.call([Vector2(-0.75, 0.9), Vector2(0.75, 0.9)])
 		"boat":
 			line.call([Vector2(-1, 0), Vector2(1, 0), Vector2(0.55, 0.6), Vector2(-0.55, 0.6), Vector2(-1, 0)])
 			line.call([Vector2(-0.5, -0.7), Vector2(0.2, 0)])

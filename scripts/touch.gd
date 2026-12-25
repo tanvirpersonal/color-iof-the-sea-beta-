@@ -23,6 +23,8 @@ var _look := {}  # finger -> position
 var _prev_state := []
 
 const TOOLS := -100  # not a key: opens the tool bar
+const TOUCH_JUMP := -101
+const TOUCH_FIRE := -102
 var tools_open := false
 var use_icon := ""  # what the USE button does right now
 
@@ -69,7 +71,9 @@ func _buttons() -> Array:
 	# Thumb cluster, bottom right
 	if can_use:
 		out.append([KEY_E, "USE", Vector2(w - 86, h - 96), 52.0])
-	out.append([KEY_SPACE, "PLACE" if build_mode else "FIRE", Vector2(w - 82, h - 218), 42.0])
+	out.append([TOUCH_FIRE, "PLACE" if build_mode else "FIRE", Vector2(w - 82, h - 218), 42.0])
+	if (combat_mode == "walk" or ashore) and not build_mode:
+		out.append([TOUCH_JUMP, "JUMP", Vector2(w - 178, h - 176), 36.0])
 	out.append([KEY_L if ashore else KEY_X, "LIGHT" if ashore else "ANCHOR", Vector2(w - 188, h - 62), 34.0])
 	if not ashore:
 		out.append([KEY_F, "SAIL", Vector2(w - 264, h - 62), 34.0])
@@ -176,12 +180,12 @@ func _draw() -> void:
 	var icons := {
 		KEY_ESCAPE: "menu", KEY_M: "map", KEY_C: "eye", KEY_Q: "spyglass", KEY_V: "swap", KEY_0: "cloud",
 		KEY_T: "moon", KEY_X: "anchor", KEY_L: "lantern", KEY_F: "sail", KEY_E: "use",
-		KEY_SPACE: fire_icon, KEY_K: "rifle" if weapon == 1 else "sword", KEY_G: "aim", KEY_H: "heart",
+		KEY_SPACE: fire_icon, TOUCH_FIRE: fire_icon, TOUCH_JUMP: "up", KEY_K: "rifle" if weapon == 1 else "sword", KEY_G: "aim", KEY_H: "heart",
 		KEY_P: "wheel" if combat_mode == "cannon" else "cannon", KEY_O: "swap", KEY_N: "repair", KEY_R: "swap", KEY_Z: "chest", KEY_B: "repair", TOOLS: "more",
 	}
 	for button in _buttons():
 		# The fire button is plain white with a dark icon
-		var fire: bool = button[0] == KEY_SPACE
+		var fire: bool = button[0] == KEY_SPACE or button[0] == TOUCH_FIRE
 		draw_circle(button[2], button[3], Color(1, 1, 1, 0.92) if fire else Color(0.02, 0.05, 0.1, 0.44))
 		draw_arc(button[2], button[3], 0, TAU, 32, Color.WHITE if fire else Color(1, 0.85, 0.5, 0.82), 2.0)
 		var icon: String = use_icon if button[0] == KEY_E and use_icon != "" else icons[button[0]]

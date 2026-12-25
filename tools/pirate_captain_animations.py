@@ -112,35 +112,55 @@ def snap_cutlass_to_right_hand(arm, blade_pitch_deg=0.0, blade_roll_deg=0.0, ble
     bpy.context.view_layer.update()
 
 
-def apply_walk_lower_body(arm, ph, stride=0.25, lift=0.085, bob_amp=0.026, sway_amp=0.028):
-    """Reusable grounded IK walk stride for Walk, LanternWalk, CutlassWalk, and RifleWalk!"""
+def apply_walk_lower_body(arm, ph, stride=0.35, lift=0.115, bob_amp=0.030, sway_amp=0.025, stance_frac=0.50):
+    """Grounded biomechanical IK stride with linear constant-speed ground stance (ZERO foot-sliding!)
+    for Walk, Run, LanternWalk, CutlassWalk, and RifleWalk!"""
     pb = arm.pose.bones
     for side, offset in (("L", 0.0), ("R", math.pi)):
-        p = ph + offset
-        fy = -stride * math.cos(p)
-        fz = lift * (max(0.0, math.sin(p)) ** 1.25)
-        fpitch = -18.0 * math.cos(p) if math.sin(p) <= 0.1 else 8.0 * math.sin(p)
+        u = ((ph + offset) / math.tau) % 1.0
+        if u < stance_frac:
+            # Grounded stance: linear constant-speed sweep from -stride (front heel) to +stride (back toe)
+            s = u / stance_frac
+            fy = -stride + 2.0 * stride * s
+            fz = 0.0
+            if s < 0.18:
+                fpitch = 15.0 * (1.0 - s / 0.18)          # heel strike roll-down
+            elif s > 0.78:
+                fpitch = -24.0 * ((s - 0.78) / 0.22)      # crisp toe-off push
+            else:
+                fpitch = 0.0                               # flat planted boot
+        else:
+            # Swing phase: smooth ease-in-out forward leg swing clearing sand/grass/stairs
+            w = (u - stance_frac) / (1.0 - stance_frac)
+            ew = w * w * (3.0 - 2.0 * w)
+            fy = stride - 2.0 * stride * ew
+            fz = lift * (math.sin(math.pi * w) ** 1.15)
+            if w < 0.35:
+                fpitch = -18.0 * (1.0 - w / 0.35) - 6.0 * (w / 0.35)
+            else:
+                fpitch = -6.0 + 21.0 * ((w - 0.35) / 0.65)
         pb[f"CTRL_IK_Foot_{side}"].location = w_loc(arm, f"CTRL_IK_Foot_{side}", (0.0, fy, fz))
         pb[f"CTRL_IK_Foot_{side}"].rotation_quaternion = w_quat(arm, f"CTRL_IK_Foot_{side}", (fpitch, 0, 0))
-        pb[f"CTRL_Pole_Knee_{side}"].location = w_loc(arm, f"CTRL_Pole_Knee_{side}", (0.0, fy * 0.45, fz * 0.5))
+        pb[f"CTRL_Pole_Knee_{side}"].location = w_loc(arm, f"CTRL_Pole_Knee_{side}", (0.0, fy * 0.48 - 0.05, fz * 0.55))
 
-    bob = -0.032 + bob_amp * math.cos(2.0 * ph - 0.35)
+    # Real human double-frequency vertical bob: lowest on heel contact (u~0.05/0.55), highest on passing (u~0.28/0.78)
+    bob = -0.050 - bob_amp * math.cos(2.0 * ph - 0.35)
     sway = sway_amp * math.sin(ph)
     pb["pelvis"].location = w_loc(arm, "pelvis", (sway, 0.0, bob))
-    pb["pelvis"].rotation_quaternion = w_quat(arm, "pelvis", (3.5, -4.5 * math.sin(ph), 9.0 * math.cos(ph)))
+    pb["pelvis"].rotation_quaternion = w_quat(arm, "pelvis", (5.5, -4.2 * math.sin(ph), 9.5 * math.cos(ph)))
 
     # Dynamic coat tails, crimson sash & scabbard stride swing
-    pb["L_coat_tail_01"].rotation_quaternion = w_quat(arm, "L_coat_tail_01", (10.0 - 15.0 * math.cos(ph - 0.4), -4.0, 0))
-    pb["L_coat_tail_02"].rotation_quaternion = w_quat(arm, "L_coat_tail_02", (12.0 - 17.0 * math.cos(ph - 0.9), -5.0, 0))
-    pb["R_coat_tail_01"].rotation_quaternion = w_quat(arm, "R_coat_tail_01", (10.0 + 15.0 * math.cos(ph - 0.4), 4.0, 0))
-    pb["R_coat_tail_02"].rotation_quaternion = w_quat(arm, "R_coat_tail_02", (12.0 + 17.0 * math.cos(ph - 0.9), 5.0, 0))
-    pb["B_coat_tail_01"].rotation_quaternion = w_quat(arm, "B_coat_tail_01", (12.0 + 6.0 * math.cos(2.0 * ph - 0.5), 0, 0))
-    pb["B_coat_tail_02"].rotation_quaternion = w_quat(arm, "B_coat_tail_02", (15.0 + 8.0 * math.cos(2.0 * ph - 1.0), 0, 0))
-    pb["sash_tail_01"].rotation_quaternion   = w_quat(arm, "sash_tail_01",   (12.0 - 13.0 * math.cos(ph - 0.5), -6.0 * math.sin(ph), 0))
-    pb["sash_tail_02"].rotation_quaternion   = w_quat(arm, "sash_tail_02",   (16.0 - 18.0 * math.cos(ph - 1.1), -8.0 * math.sin(ph), 0))
-    pb["prop_scabbard"].rotation_quaternion  = w_quat(arm, "prop_scabbard",  (4.0 - 7.0 * math.cos(ph - 0.3), -3.0 * math.sin(ph), 0))
-    pb["plume_01"].rotation_quaternion       = w_quat(arm, "plume_01",       (6.0 * math.cos(2.0 * ph - 0.6), 4.0 * math.sin(ph), 0))
-    pb["plume_02"].rotation_quaternion       = w_quat(arm, "plume_02",       (9.0 * math.cos(2.0 * ph - 1.1), 6.0 * math.sin(ph), 0))
+    pb["L_coat_tail_01"].rotation_quaternion = w_quat(arm, "L_coat_tail_01", (12.0 - 17.0 * math.cos(ph - 0.35), -4.5, 0))
+    pb["L_coat_tail_02"].rotation_quaternion = w_quat(arm, "L_coat_tail_02", (14.0 - 20.0 * math.cos(ph - 0.85), -5.5, 0))
+    pb["R_coat_tail_01"].rotation_quaternion = w_quat(arm, "R_coat_tail_01", (12.0 + 17.0 * math.cos(ph - 0.35), 4.5, 0))
+    pb["R_coat_tail_02"].rotation_quaternion = w_quat(arm, "R_coat_tail_02", (14.0 + 20.0 * math.cos(ph - 0.85), 5.5, 0))
+    pb["B_coat_tail_01"].rotation_quaternion = w_quat(arm, "B_coat_tail_01", (14.0 + 7.0 * math.cos(2.0 * ph - 0.5), 0, 0))
+    pb["B_coat_tail_02"].rotation_quaternion = w_quat(arm, "B_coat_tail_02", (18.0 + 9.0 * math.cos(2.0 * ph - 1.0), 0, 0))
+    pb["sash_tail_01"].rotation_quaternion   = w_quat(arm, "sash_tail_01",   (14.0 - 15.0 * math.cos(ph - 0.45), -6.5 * math.sin(ph), 0))
+    pb["sash_tail_02"].rotation_quaternion   = w_quat(arm, "sash_tail_02",   (18.0 - 20.0 * math.cos(ph - 1.05), -8.5 * math.sin(ph), 0))
+    pb["prop_scabbard"].rotation_quaternion  = w_quat(arm, "prop_scabbard",  (4.5 - 8.5 * math.cos(ph - 0.3), -3.5 * math.sin(ph), 0))
+    pb["plume_01"].rotation_quaternion       = w_quat(arm, "plume_01",       (7.0 * math.cos(2.0 * ph - 0.5), 4.5 * math.sin(ph), 0))
+    pb["plume_02"].rotation_quaternion       = w_quat(arm, "plume_02",       (10.0 * math.cos(2.0 * ph - 1.0), 6.5 * math.sin(ph), 0))
 
 
 def apply_breeze_cloth(arm, ph, amp=1.0):
@@ -262,54 +282,228 @@ def build_idle(arm):
 def build_walk(arm):
     act, slot = begin_action(arm, "Walk")
     sc = bpy.context.scene
-    for i in range(17):
+    for i in range(16):
         f = 1 + i * 2
         sc.frame_set(f)
-        ph = math.tau * (i / 16.0)
+        ph = math.tau * (i / 15.0)
         reset_pose(arm); pb = arm.pose.bones
-        apply_walk_lower_body(arm, ph)
+        apply_walk_lower_body(arm, ph, stride=0.35, lift=0.115, bob_amp=0.030, sway_amp=0.024)
         pb["prop_cutlass"].rotation_quaternion = pb["prop_scabbard"].rotation_quaternion.copy()
-        pb["spine_01"].rotation_quaternion = w_quat(arm, "spine_01", (2.0, 2.0 * math.sin(ph), -5.0 * math.cos(ph)))
-        pb["spine_02"].rotation_quaternion = w_quat(arm, "spine_02", (1.5, 2.5 * math.sin(ph), -7.5 * math.cos(ph)))
-        pb["spine_03"].rotation_quaternion = w_quat(arm, "spine_03", (-1.0, 1.5 * math.sin(ph), -4.5 * math.cos(ph)))
-        pb["neck"].rotation_quaternion     = w_quat(arm, "neck",     (-1.5, 0, 3.0 * math.cos(ph)))
-        pb["head"].rotation_quaternion     = w_quat(arm, "head",     (-2.5 - 1.5 * math.cos(2.0 * ph), -1.5 * math.sin(ph), 5.0 * math.cos(ph)))
-        pb["L_upper_arm"].rotation_quaternion = w_quat(arm, "L_upper_arm", ( 26.0 * math.cos(ph),  5.0,  4.0))
-        pb["L_forearm"].rotation_quaternion   = w_quat(arm, "L_forearm",   (-22.0 + 14.0 * math.cos(ph - 0.6), 0, 0))
-        pb["R_upper_arm"].rotation_quaternion = w_quat(arm, "R_upper_arm", (-26.0 * math.cos(ph), -5.0, -4.0))
-        pb["R_forearm"].rotation_quaternion   = w_quat(arm, "R_forearm",   (-22.0 - 14.0 * math.cos(ph - 0.6), 0, 0))
-        set_hand_grip(arm, "L", 0.30); set_hand_grip(arm, "R", 0.30)
+        pb["spine_01"].rotation_quaternion = w_quat(arm, "spine_01", (3.5, 2.2 * math.sin(ph), -6.0 * math.cos(ph)))
+        pb["spine_02"].rotation_quaternion = w_quat(arm, "spine_02", (2.5, 2.6 * math.sin(ph), -8.5 * math.cos(ph)))
+        pb["spine_03"].rotation_quaternion = w_quat(arm, "spine_03", (-1.5, 1.5 * math.sin(ph), -5.0 * math.cos(ph)))
+        pb["neck"].rotation_quaternion     = w_quat(arm, "neck",     (-2.5, 0, 3.5 * math.cos(ph)))
+        pb["head"].rotation_quaternion     = w_quat(arm, "head",     (-3.5 - 1.5 * math.cos(2.0 * ph), -1.5 * math.sin(ph), 5.5 * math.cos(ph)))
+        pb["L_upper_arm"].rotation_quaternion = w_quat(arm, "L_upper_arm", ( 32.0 * math.cos(ph) - 2.0,  6.0,  5.0))
+        pb["L_forearm"].rotation_quaternion   = w_quat(arm, "L_forearm",   (-28.0 + 18.0 * math.cos(ph - 0.55), 0, 0))
+        pb["R_upper_arm"].rotation_quaternion = w_quat(arm, "R_upper_arm", (-32.0 * math.cos(ph) - 2.0, -6.0, -5.0))
+        pb["R_forearm"].rotation_quaternion   = w_quat(arm, "R_forearm",   (-28.0 - 18.0 * math.cos(ph - 0.55), 0, 0))
+        set_hand_grip(arm, "L", 0.35); set_hand_grip(arm, "R", 0.35)
         key_all_bones(arm, f)
-    finalize_action_and_nla(arm, act, slot, 1, 33)
+    finalize_action_and_nla(arm, act, slot, 1, 31)
 
 
 def build_run(arm):
     act, slot = begin_action(arm, "Run")
     sc = bpy.context.scene
-    for i in range(12):
+    for i in range(11):
         f = 1 + i * 2
         sc.frame_set(f)
-        ph = math.tau * (i / 11.0)
+        ph = math.tau * (i / 10.0)
         reset_pose(arm); pb = arm.pose.bones
-        apply_walk_lower_body(arm, ph, stride=0.37, lift=0.165, bob_amp=0.055, sway_amp=0.022)
-        pb["pelvis"].location = w_loc(arm, "pelvis", (0.022 * math.sin(ph), -0.02, -0.068 + 0.058 * math.cos(2.0 * ph - 0.5)))
-        pb["pelvis"].rotation_quaternion = w_quat(arm, "pelvis", (11.0, -5.5 * math.sin(ph), 13.0 * math.cos(ph)))
+        apply_walk_lower_body(arm, ph, stride=0.46, lift=0.205, bob_amp=0.056, sway_amp=0.020, stance_frac=0.42)
+        pb["pelvis"].location = w_loc(arm, "pelvis", (0.020 * math.sin(ph), -0.025, -0.088 - 0.058 * math.cos(2.0 * ph - 0.45)))
+        pb["pelvis"].rotation_quaternion = w_quat(arm, "pelvis", (13.0, -5.5 * math.sin(ph), 14.0 * math.cos(ph)))
         pb["prop_cutlass"].rotation_quaternion = pb["prop_scabbard"].rotation_quaternion.copy()
-        pb["spine_01"].rotation_quaternion = w_quat(arm, "spine_01", (7.0, 2.0 * math.sin(ph), -7.0 * math.cos(ph)))
-        pb["spine_02"].rotation_quaternion = w_quat(arm, "spine_02", (5.0, 3.0 * math.sin(ph), -11.0 * math.cos(ph)))
-        pb["spine_03"].rotation_quaternion = w_quat(arm, "spine_03", (-3.0, 1.5 * math.sin(ph), -6.0 * math.cos(ph)))
-        pb["neck"].rotation_quaternion     = w_quat(arm, "neck",     (-7.0, 0, 4.0 * math.cos(ph)))
-        pb["head"].rotation_quaternion     = w_quat(arm, "head",     (-11.0, 0, 7.0 * math.cos(ph)))
-        pb["L_upper_arm"].rotation_quaternion = w_quat(arm, "L_upper_arm", ( 48.0 * math.cos(ph) - 8.0,  8.0,  6.0))
-        pb["L_forearm"].rotation_quaternion   = w_quat(arm, "L_forearm",   (-78.0 + 18.0 * math.cos(ph - 0.5), 0, 0))
-        pb["R_upper_arm"].rotation_quaternion = w_quat(arm, "R_upper_arm", (-48.0 * math.cos(ph) - 8.0, -8.0, -6.0))
-        pb["R_forearm"].rotation_quaternion   = w_quat(arm, "R_forearm",   (-78.0 - 18.0 * math.cos(ph - 0.5), 0, 0))
-        set_hand_grip(arm, "L", 0.85); set_hand_grip(arm, "R", 0.85)
-        pb["B_coat_tail_01"].rotation_quaternion = w_quat(arm, "B_coat_tail_01", (32.0 + 10.0 * math.cos(2.0 * ph - 0.5), 0, 0))
-        pb["B_coat_tail_02"].rotation_quaternion = w_quat(arm, "B_coat_tail_02", (36.0 + 14.0 * math.cos(2.0 * ph - 1.0), 0, 0))
+        pb["spine_01"].rotation_quaternion = w_quat(arm, "spine_01", (8.5, 2.2 * math.sin(ph), -8.0 * math.cos(ph)))
+        pb["spine_02"].rotation_quaternion = w_quat(arm, "spine_02", (6.5, 3.0 * math.sin(ph), -12.0 * math.cos(ph)))
+        pb["spine_03"].rotation_quaternion = w_quat(arm, "spine_03", (-3.5, 1.5 * math.sin(ph), -6.5 * math.cos(ph)))
+        pb["neck"].rotation_quaternion     = w_quat(arm, "neck",     (-9.0, 0, 4.5 * math.cos(ph)))
+        pb["head"].rotation_quaternion     = w_quat(arm, "head",     (-14.0, 0, 7.5 * math.cos(ph)))
+        pb["L_upper_arm"].rotation_quaternion = w_quat(arm, "L_upper_arm", ( 54.0 * math.cos(ph) - 10.0,  9.0,  7.0))
+        pb["L_forearm"].rotation_quaternion   = w_quat(arm, "L_forearm",   (-84.0 + 20.0 * math.cos(ph - 0.45), 0, 0))
+        pb["R_upper_arm"].rotation_quaternion = w_quat(arm, "R_upper_arm", (-54.0 * math.cos(ph) - 10.0, -9.0, -7.0))
+        pb["R_forearm"].rotation_quaternion   = w_quat(arm, "R_forearm",   (-84.0 - 20.0 * math.cos(ph - 0.45), 0, 0))
+        set_hand_grip(arm, "L", 0.88); set_hand_grip(arm, "R", 0.88)
+        pb["L_coat_tail_01"].rotation_quaternion = w_quat(arm, "L_coat_tail_01", (24.0 - 20.0 * math.cos(ph - 0.4), -8.0, 0))
+        pb["R_coat_tail_01"].rotation_quaternion = w_quat(arm, "R_coat_tail_01", (24.0 + 20.0 * math.cos(ph - 0.4),  8.0, 0))
+        pb["B_coat_tail_01"].rotation_quaternion = w_quat(arm, "B_coat_tail_01", (36.0 + 11.0 * math.cos(2.0 * ph - 0.5), 0, 0))
+        pb["B_coat_tail_02"].rotation_quaternion = w_quat(arm, "B_coat_tail_02", (42.0 + 15.0 * math.cos(2.0 * ph - 1.0), 0, 0))
+        pb["plume_01"].rotation_quaternion       = w_quat(arm, "plume_01",       (18.0 + 8.0 * math.cos(2.0 * ph - 0.5), 4.0 * math.sin(ph), 0))
+        pb["plume_02"].rotation_quaternion       = w_quat(arm, "plume_02",       (24.0 + 10.0 * math.cos(2.0 * ph - 1.0), 6.0 * math.sin(ph), 0))
         arm["expr_angry"] = 0.25
         key_all_bones(arm, f)
-    finalize_action_and_nla(arm, act, slot, 1, 23)
+    finalize_action_and_nla(arm, act, slot, 1, 21)
+
+
+def build_jump_start(arm):
+    """Physics-driven snappy jump launch (0.40s): quick crouch spring -> athletic airborne tuck!"""
+    act, slot = begin_action(arm, "JumpStart")
+    sc = bpy.context.scene
+    # (frame, pelv_z, pelv_pitch, (ly, lz), (ry, rz), l_arm_x, r_arm_x, elbow_x, coat_p)
+    keys = [
+        ( 1, -0.14, 16.0, (-0.06, 0.00), ( 0.08, 0.00),  30.0,  26.0, -48.0, 14.0),
+        ( 4,  0.04, -5.0, (-0.10, 0.14), ( 0.16, 0.06), -54.0, -44.0, -34.0, 26.0),
+        ( 8,  0.09,  6.0, (-0.22, 0.34), ( 0.24, 0.18), -66.0, -34.0, -56.0, 38.0),
+        (13,  0.06,  9.0, (-0.18, 0.30), ( 0.22, 0.26), -42.0, -28.0, -52.0, 44.0),
+    ]
+    for (f, pz, pp, (ly, lz), (ry, rz), lax, rax, ep, cp) in keys:
+        sc.frame_set(f); reset_pose(arm); pb = arm.pose.bones
+        pb["pelvis"].location = w_loc(arm, "pelvis", (0.0, 0.0, pz))
+        pb["pelvis"].rotation_quaternion = w_quat(arm, "pelvis", (pp, 0, -6.0))
+        pb["CTRL_IK_Foot_L"].location = w_loc(arm, "CTRL_IK_Foot_L", ( 0.05, ly, lz))
+        pb["CTRL_IK_Foot_R"].location = w_loc(arm, "CTRL_IK_Foot_R", (-0.05, ry, rz))
+        pb["CTRL_Pole_Knee_L"].location = w_loc(arm, "CTRL_Pole_Knee_L", (0.04, ly - 0.14, lz * 0.6))
+        pb["CTRL_Pole_Knee_R"].location = w_loc(arm, "CTRL_Pole_Knee_R", (-0.04, ry - 0.10, rz * 0.5))
+        pb["CTRL_IK_Foot_L"].rotation_quaternion = w_quat(arm, "CTRL_IK_Foot_L", (-18.0 if lz > 0.08 else 0.0, 0, 0))
+        pb["CTRL_IK_Foot_R"].rotation_quaternion = w_quat(arm, "CTRL_IK_Foot_R", (-26.0 if rz > 0.08 else -12.0, 0, 0))
+        pb["spine_01"].rotation_quaternion = w_quat(arm, "spine_01", (pp * 0.45, 0, 4.0))
+        pb["spine_02"].rotation_quaternion = w_quat(arm, "spine_02", (pp * 0.35, 0, 4.0))
+        pb["head"].rotation_quaternion     = w_quat(arm, "head", (-pp * 0.65, 0, 0))
+        pb["L_upper_arm"].rotation_quaternion = w_quat(arm, "L_upper_arm", (lax, -22.0, 14.0))
+        pb["L_forearm"].rotation_quaternion   = w_quat(arm, "L_forearm",   (ep, 0, 0))
+        pb["R_upper_arm"].rotation_quaternion = w_quat(arm, "R_upper_arm", (rax,  22.0, -14.0))
+        pb["R_forearm"].rotation_quaternion   = w_quat(arm, "R_forearm",   (ep, 0, 0))
+        set_hand_grip(arm, "L", 0.70); set_hand_grip(arm, "R", 0.70)
+        pb["L_coat_tail_01"].rotation_quaternion = w_quat(arm, "L_coat_tail_01", (cp, -cp * 0.4, 0))
+        pb["R_coat_tail_01"].rotation_quaternion = w_quat(arm, "R_coat_tail_01", (cp,  cp * 0.4, 0))
+        pb["B_coat_tail_01"].rotation_quaternion = w_quat(arm, "B_coat_tail_01", (cp * 1.1, 0, 0))
+        pb["B_coat_tail_02"].rotation_quaternion = w_quat(arm, "B_coat_tail_02", (cp * 1.25, 0, 0))
+        pb["sash_tail_01"].rotation_quaternion   = w_quat(arm, "sash_tail_01",   (cp * 1.05, -cp * 0.35, 0))
+        pb["plume_01"].rotation_quaternion       = w_quat(arm, "plume_01",       (cp * 0.55, 0, 0))
+        arm["expr_angry"] = 0.35
+        key_all_bones(arm, f)
+    finalize_action_and_nla(arm, act, slot, 1, 13)
+
+
+def build_fall_loop(arm):
+    """Mid-air falling loop (0.80s): balanced pirate air stance, coat & plume streaming upward!"""
+    act, slot = begin_action(arm, "FallLoop")
+    sc = bpy.context.scene
+    for i in range(9):
+        f = 1 + i * 3  # 1..25
+        sc.frame_set(f)
+        ph = math.tau * (i / 8.0)
+        s = math.sin(ph)
+        c = math.cos(ph)
+        reset_pose(arm); pb = arm.pose.bones
+        pb["pelvis"].location = w_loc(arm, "pelvis", (0.015 * s, 0.0, 0.02 + 0.018 * c))
+        pb["pelvis"].rotation_quaternion = w_quat(arm, "pelvis", (10.0 + 2.5 * c, 3.0 * s, -6.0))
+        pb["CTRL_IK_Foot_L"].location = w_loc(arm, "CTRL_IK_Foot_L", ( 0.07, -0.17 + 0.03 * s, 0.24 + 0.04 * c))
+        pb["CTRL_IK_Foot_R"].location = w_loc(arm, "CTRL_IK_Foot_R", (-0.07,  0.20 - 0.03 * s, 0.31 - 0.04 * c))
+        pb["CTRL_Pole_Knee_L"].location = w_loc(arm, "CTRL_Pole_Knee_L", ( 0.06, -0.26, 0.20))
+        pb["CTRL_Pole_Knee_R"].location = w_loc(arm, "CTRL_Pole_Knee_R", (-0.06,  0.04, 0.22))
+        pb["CTRL_IK_Foot_L"].rotation_quaternion = w_quat(arm, "CTRL_IK_Foot_L", (-14.0 + 4.0 * s, 0, 0))
+        pb["CTRL_IK_Foot_R"].rotation_quaternion = w_quat(arm, "CTRL_IK_Foot_R", (-24.0 - 4.0 * s, 0, 0))
+        pb["spine_01"].rotation_quaternion = w_quat(arm, "spine_01", (6.0, 2.0 * s, 3.0))
+        pb["spine_02"].rotation_quaternion = w_quat(arm, "spine_02", (5.0, 2.5 * s, 3.0))
+        pb["neck"].rotation_quaternion     = w_quat(arm, "neck",     (4.0, 0, 0))
+        pb["head"].rotation_quaternion     = w_quat(arm, "head",     (8.0 + 2.0 * c, -2.0 * s, 0))
+        pb["L_upper_arm"].rotation_quaternion = w_quat(arm, "L_upper_arm", (-44.0 + 10.0 * s, -36.0 - 6.0 * c, 18.0))
+        pb["L_forearm"].rotation_quaternion   = w_quat(arm, "L_forearm",   (-36.0 + 8.0 * c, 0, 0))
+        pb["R_upper_arm"].rotation_quaternion = w_quat(arm, "R_upper_arm", (-38.0 - 10.0 * s,  36.0 + 6.0 * c, -18.0))
+        pb["R_forearm"].rotation_quaternion   = w_quat(arm, "R_forearm",   (-40.0 - 8.0 * c, 0, 0))
+        set_hand_grip(arm, "L", 0.35); set_hand_grip(arm, "R", 0.35)
+        pb["L_coat_tail_01"].rotation_quaternion = w_quat(arm, "L_coat_tail_01", (46.0 + 9.0 * s, -22.0, 0))
+        pb["L_coat_tail_02"].rotation_quaternion = w_quat(arm, "L_coat_tail_02", (54.0 + 12.0 * c, -26.0, 0))
+        pb["R_coat_tail_01"].rotation_quaternion = w_quat(arm, "R_coat_tail_01", (46.0 - 9.0 * s,  22.0, 0))
+        pb["R_coat_tail_02"].rotation_quaternion = w_quat(arm, "R_coat_tail_02", (54.0 - 12.0 * c,  26.0, 0))
+        pb["B_coat_tail_01"].rotation_quaternion = w_quat(arm, "B_coat_tail_01", (52.0 + 10.0 * c, 0, 0))
+        pb["B_coat_tail_02"].rotation_quaternion = w_quat(arm, "B_coat_tail_02", (60.0 + 14.0 * s, 0, 0))
+        pb["sash_tail_01"].rotation_quaternion   = w_quat(arm, "sash_tail_01",   (48.0 + 10.0 * s, -16.0, 0))
+        pb["sash_tail_02"].rotation_quaternion   = w_quat(arm, "sash_tail_02",   (56.0 + 14.0 * c, -20.0, 0))
+        pb["plume_01"].rotation_quaternion       = w_quat(arm, "plume_01",       (26.0 + 8.0 * s, 6.0 * c, 0))
+        pb["plume_02"].rotation_quaternion       = w_quat(arm, "plume_02",       (34.0 + 10.0 * c, 8.0 * s, 0))
+        key_all_bones(arm, f)
+    finalize_action_and_nla(arm, act, slot, 1, 25)
+
+
+def build_land(arm):
+    """Crisp impact-absorbing landing recovery (0.53s) syncing directly with touchdown!"""
+    act, slot = begin_action(arm, "Land")
+    sc = bpy.context.scene
+    keys = [
+        ( 1, -0.07, 10.0, (-0.09, 0.00), ( 0.09, 0.00), -14.0, -10.0, -40.0, 34.0),
+        ( 5, -0.25, 22.0, (-0.11, 0.00), ( 0.11, 0.00),  20.0,  24.0, -58.0, 26.0),
+        (11, -0.09,  9.0, (-0.06, 0.00), ( 0.06, 0.00),   4.0,   4.0, -30.0, 12.0),
+        (17, -0.01,  0.0, (-0.02, 0.00), ( 0.02, 0.00),  -4.0,  -5.0, -17.0,  5.0),
+    ]
+    for (f, pz, pp, (ly, lz), (ry, rz), lax, rax, ep, cp) in keys:
+        sc.frame_set(f); reset_pose(arm); pb = arm.pose.bones
+        pb["pelvis"].location = w_loc(arm, "pelvis", (0.0, 0.0, pz))
+        pb["pelvis"].rotation_quaternion = w_quat(arm, "pelvis", (pp, 0, -4.0))
+        pb["CTRL_IK_Foot_L"].location = w_loc(arm, "CTRL_IK_Foot_L", ( 0.06, ly, lz))
+        pb["CTRL_IK_Foot_R"].location = w_loc(arm, "CTRL_IK_Foot_R", (-0.06, ry, rz))
+        pb["CTRL_Pole_Knee_L"].location = w_loc(arm, "CTRL_Pole_Knee_L", ( 0.06, ly - 0.16, 0.0))
+        pb["CTRL_Pole_Knee_R"].location = w_loc(arm, "CTRL_Pole_Knee_R", (-0.06, ry - 0.14, 0.0))
+        pb["spine_01"].rotation_quaternion = w_quat(arm, "spine_01", (pp * 0.45, 0, 2.0))
+        pb["spine_02"].rotation_quaternion = w_quat(arm, "spine_02", (pp * 0.35, 0, 2.0))
+        pb["head"].rotation_quaternion     = w_quat(arm, "head", (-pp * 0.70, 0, 0))
+        pb["L_upper_arm"].rotation_quaternion = w_quat(arm, "L_upper_arm", (lax, -16.0, 10.0))
+        pb["L_forearm"].rotation_quaternion   = w_quat(arm, "L_forearm",   (ep, 0, 0))
+        pb["R_upper_arm"].rotation_quaternion = w_quat(arm, "R_upper_arm", (rax,  16.0, -10.0))
+        pb["R_forearm"].rotation_quaternion   = w_quat(arm, "R_forearm",   (ep, 0, 0))
+        set_hand_grip(arm, "L", 0.55 if pz < -0.10 else 0.25)
+        set_hand_grip(arm, "R", 0.55 if pz < -0.10 else 0.25)
+        pb["L_coat_tail_01"].rotation_quaternion = w_quat(arm, "L_coat_tail_01", (cp, -cp * 0.35, 0))
+        pb["R_coat_tail_01"].rotation_quaternion = w_quat(arm, "R_coat_tail_01", (cp,  cp * 0.35, 0))
+        pb["B_coat_tail_01"].rotation_quaternion = w_quat(arm, "B_coat_tail_01", (cp * 1.1, 0, 0))
+        pb["sash_tail_01"].rotation_quaternion   = w_quat(arm, "sash_tail_01",   (cp, -cp * 0.3, 0))
+        pb["plume_01"].rotation_quaternion       = w_quat(arm, "plume_01",       (cp * 0.5, 0, 0))
+        key_all_bones(arm, f)
+    finalize_action_and_nla(arm, act, slot, 1, 17)
+
+
+def build_climb_up(arm):
+    """Athletic uphill scramble, steep slope climbing, ship stairs & ledge vault (0.80s loop)!"""
+    act, slot = begin_action(arm, "ClimbUp")
+    sc = bpy.context.scene
+    for i in range(13):
+        f = 1 + i * 2  # 1..25
+        sc.frame_set(f)
+        ph = math.tau * (i / 12.0)
+        reset_pose(arm); pb = arm.pose.bones
+        for side, offset in (("L", 0.0), ("R", math.pi)):
+            u = ((ph + offset) / math.tau) % 1.0
+            if u < 0.50:
+                s = u / 0.50
+                fy = -0.32 + 0.64 * s
+                # Front foot lands higher up the slope (+0.16) and drives smoothly down as body rises!
+                fz = 0.16 * (1.0 - s)
+                fpitch = 16.0 * (1.0 - s) - 18.0 * s
+            else:
+                w = (u - 0.50) / 0.50
+                ew = w * w * (3.0 - 2.0 * w)
+                fy = 0.32 - 0.64 * ew
+                fz = 0.16 * ew + 0.22 * (math.sin(math.pi * w) ** 1.1)
+                fpitch = -12.0 + 28.0 * ew
+            pb[f"CTRL_IK_Foot_{side}"].location = w_loc(arm, f"CTRL_IK_Foot_{side}", (0.04 if side == "L" else -0.04, fy, fz))
+            pb[f"CTRL_IK_Foot_{side}"].rotation_quaternion = w_quat(arm, f"CTRL_IK_Foot_{side}", (fpitch, 0, 0))
+            pb[f"CTRL_Pole_Knee_{side}"].location = w_loc(arm, f"CTRL_Pole_Knee_{side}", (0.05 if side == "L" else -0.05, fy * 0.5 - 0.14, fz * 0.7 + 0.06))
+
+        bob = -0.095 - 0.045 * math.cos(2.0 * ph - 0.3)
+        pb["pelvis"].location = w_loc(arm, "pelvis", (0.025 * math.sin(ph), -0.04, bob))
+        pb["pelvis"].rotation_quaternion = w_quat(arm, "pelvis", (22.0, -5.0 * math.sin(ph), 11.0 * math.cos(ph)))
+        pb["spine_01"].rotation_quaternion = w_quat(arm, "spine_01", (11.0, 2.5 * math.sin(ph), -7.0 * math.cos(ph)))
+        pb["spine_02"].rotation_quaternion = w_quat(arm, "spine_02", (8.0, 3.0 * math.sin(ph), -9.0 * math.cos(ph)))
+        pb["spine_03"].rotation_quaternion = w_quat(arm, "spine_03", (-3.0, 1.5 * math.sin(ph), -5.0 * math.cos(ph)))
+        pb["neck"].rotation_quaternion     = w_quat(arm, "neck",     (-14.0, 0, 4.0 * math.cos(ph)))
+        pb["head"].rotation_quaternion     = w_quat(arm, "head",     (-18.0, 0, 6.0 * math.cos(ph)))
+        # Arms reach forward & pump powerfully for steep-terrain / rock-ledge balance
+        pb["L_upper_arm"].rotation_quaternion = w_quat(arm, "L_upper_arm", (-44.0 + 36.0 * math.cos(ph), -12.0, 10.0))
+        pb["L_forearm"].rotation_quaternion   = w_quat(arm, "L_forearm",   (-66.0 + 18.0 * math.cos(ph - 0.5), 0, 0))
+        pb["R_upper_arm"].rotation_quaternion = w_quat(arm, "R_upper_arm", (-44.0 - 36.0 * math.cos(ph),  12.0, -10.0))
+        pb["R_forearm"].rotation_quaternion   = w_quat(arm, "R_forearm",   (-66.0 - 18.0 * math.cos(ph - 0.5), 0, 0))
+        set_hand_grip(arm, "L", 0.78); set_hand_grip(arm, "R", 0.78)
+        pb["L_coat_tail_01"].rotation_quaternion = w_quat(arm, "L_coat_tail_01", (28.0 - 14.0 * math.cos(ph), -6.0, 0))
+        pb["R_coat_tail_01"].rotation_quaternion = w_quat(arm, "R_coat_tail_01", (28.0 + 14.0 * math.cos(ph),  6.0, 0))
+        pb["B_coat_tail_01"].rotation_quaternion = w_quat(arm, "B_coat_tail_01", (34.0 + 8.0 * math.cos(2.0 * ph), 0, 0))
+        pb["B_coat_tail_02"].rotation_quaternion = w_quat(arm, "B_coat_tail_02", (40.0 + 10.0 * math.cos(2.0 * ph - 0.6), 0, 0))
+        pb["sash_tail_01"].rotation_quaternion   = w_quat(arm, "sash_tail_01",   (26.0 - 12.0 * math.cos(ph), -6.0 * math.sin(ph), 0))
+        pb["plume_01"].rotation_quaternion       = w_quat(arm, "plume_01",       (16.0 + 7.0 * math.cos(2.0 * ph), 4.0 * math.sin(ph), 0))
+        arm["expr_angry"] = 0.28
+        key_all_bones(arm, f)
+    finalize_action_and_nla(arm, act, slot, 1, 25)
 
 
 def build_jump(arm):
@@ -958,9 +1152,13 @@ def build_all_animations():
 
     clips = [
         ("Idle",                 build_idle,                   (1, 91), True),
-        ("Walk",                 build_walk,                   (1, 33), True),
-        ("Run",                  build_run,                    (1, 23), True),
+        ("Walk",                 build_walk,                   (1, 31), True),
+        ("Run",                  build_run,                    (1, 21), True),
         ("Jump",                 build_jump,                   (1, 37), False),
+        ("JumpStart",            build_jump_start,             (1, 13), False),
+        ("FallLoop",             build_fall_loop,              (1, 25), True),
+        ("Land",                 build_land,                   (1, 17), False),
+        ("ClimbUp",              build_climb_up,               (1, 25), True),
         ("HelmSteer",            build_helm_steer,             (1, 81), True),
         ("CannonAim",            build_cannon_aim,             (1, 49), True),
         ("SpyglassScan",         build_spyglass_scan,          (1, 73), True),
