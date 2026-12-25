@@ -150,8 +150,11 @@ func update(delta: float, crash: float) -> void:
 	if crash > 4.0:
 		damage += crash * 0.7
 		main._camera.add_shake(clampf(crash / 14.0, 0.25, 0.85))
-		main._ui.say("Crunch! The hull is damaged.")
-	if damage > 0.0:
+		if not Game.CREATIVE:
+			main._ui.say("Crunch! The hull is damaged.")
+	if Game.CREATIVE:
+		game.refill()
+	elif damage > 0.0:
 		d.hp = maxf(d.hp - damage, 0.0)
 	ship.damaged = d.hp <= 0.0
 	if ship.damaged and not _hull_warned:
