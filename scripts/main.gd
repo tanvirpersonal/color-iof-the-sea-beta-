@@ -46,6 +46,7 @@ var _combat_ground: Node3D
 var _view_gun := Node3D.new()  # the barrel in front of the gunner's eye
 var _meadow: Node3D
 var _kingdom: Node3D
+var _builder := preload("res://scripts/builder.gd").new()
 
 func _ready() -> void:
 	_setup_input()
@@ -90,10 +91,9 @@ func _ready() -> void:
 	_kingdom = preload("res://scripts/kingdom.gd").new()
 	add_child(_kingdom)
 	_kingdom.setup(self)
+	add_child(_builder)
+	_builder.setup(self)
 	_islands.kingdom_hook = _kingdom.on_island_spawned
-	var build_ui := preload("res://scripts/build_ui.gd").new()
-	build_ui.main = self
-	_ui.add_child(build_ui)
 	_player.stepped.connect(_ambience.footstep)
 	_wildlife.whale_breached.connect(func(_pos): _ambience.whale_call())
 	_flotsam.collected.connect(_adventure.on_flotsam_collected)
@@ -257,7 +257,7 @@ func _process(delta: float) -> void:
 	_camera.step(delta, _ship.speed / maxf(_ship.max_speed, 1.0))
 	_update_captain(delta)
 	_combat_naval.update(delta, _time)
-	if not bool(_kingdom.build_mode):
+	if not _builder.active:
 		_combat_ground.update(delta)  # nobody fights while you build
 	_kingdom.update(delta, _time)
 	_adventure.update_spyglass(delta)
@@ -283,7 +283,7 @@ func _stand_at(station: String) -> void:
 
 func _update_captain(delta: float) -> void:
 	var input := Vector2(Input.get_axis("turn_left", "turn_right"), Input.get_axis("sail_up", "sail_down"))
-	if bool(_kingdom.build_mode):
+	if _builder.active:
 		input = Vector2.ZERO  # these keys move the view instead
 	if _ui.is_open():
 		input = Vector2.ZERO
@@ -309,7 +309,7 @@ func _update_captain(delta: float) -> void:
 		_player.update_visuals(delta, false, true)
 		_adventure.explore(delta)
 		var found_land: Array = _adventure.land_action()
-		if bool(_kingdom.build_mode):
+		if _builder.active:
 			var sp_info: Dictionary = _kingdom.CATALOG[_kingdom.selected_type]
 			prompt = "Build: %s (%s)  ·  Space/Click: Place  ·  R: Rotate  ·  Z: Next  ·  B: Exit" % [
 				String(sp_info.name), String(_kingdom.cost_text(sp_info.cost))]
@@ -437,7 +437,7 @@ func _update_captain(delta: float) -> void:
 		_touch.menu_open = _ui.panel.visible
 		_touch.chart_open = _ui.chart.visible
 		_touch.ashore = _adventure.ashore
-		_touch.build_mode = bool(_kingdom.build_mode)
+		_touch.build_mode = _builder.active
 		_touch.combat_mode = "cannon" if is_gunner else ("helm" if (_station == "helm" and not _adventure.ashore) else "walk")
 		_touch.weapon = _combat_ground.weapon
 		prompt = prompt.replace("X: drop", "ANCHOR: drop").replace("A/D steer, W/S sails", "Joystick: steer & sails").replace("E: ", "USE: ").replace("Space / Click", "FIRE")
@@ -470,21 +470,21 @@ func _unhandled_input(event: InputEvent) -> void:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			if is_gunner:
 				_combat_naval.fire_manned_cannon()
-			elif _adventure.ashore and bool(_kingdom.build_mode):
+			elif _adventure.ashore and _builder.active:
 				pass  # the mouse drags the view; PLACE or Space builds
 			elif _station == "helm" and not _adventure.ashore and _camera.first_person:
 				_combat_naval.fire_broadside(_combat_naval.aimed_broadside_side(_ship, _camera))
 			elif (_adventure.ashore or _station == "") and _combat_ground.weapon != 0 and _camera.first_person:
 				_combat_ground.primary_attack()
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			if _adventure.ashore and bool(_kingdom.build_mode) and event.pressed:
-				_kingdom.exit_build_mode()
+			if _adventure.ashore and _builder.active and event.pressed:
+				_builder.close()
 			elif _adventure.ashore or _station == "":
 				_combat_ground.set_secondary_hold(event.pressed)
 
 func _fire_or_attack() -> void:
-	if _adventure.ashore and bool(_kingdom.build_mode):
-		_kingdom.place_current_blueprint()
+	if _adventure.ashore and _builder.active:
+		_builder.place()
 		return
 	if not _adventure.ashore and _station == "cannon" and bool(_combat_naval.is_manning_cannon()):
 		_combat_naval.fire_manned_cannon()
@@ -560,8 +560,8 @@ func _press(key: int) -> void:
 		if _camera.spyglass:
 			_camera.spyglass = false
 			_ambience.spyglass_click(false)
-		elif bool(_kingdom.build_mode):
-			_kingdom.exit_build_mode()
+		elif _builder.active:
+			_builder.close()
 		elif _ui.is_open():
 			_ui.close()
 		else:
@@ -596,14 +596,14 @@ func _press(key: int) -> void:
 		return
 	elif key == KEY_B:
 		if _adventure.ashore:
-			if bool(_kingdom.build_mode):
-				_kingdom.exit_build_mode()
+			if _builder.active:
+				_builder.close()
 			else:
-				_kingdom.enter_build_mode()
+				_builder.open()
 		else:
 			_adventure.quick_swap_model()
-	elif key == KEY_Z and _adventure.ashore and bool(_kingdom.build_mode):
-		_kingdom.cycle_selected_structure(1)
+	elif key == KEY_Z and _adventure.ashore and _builder.active:
+		_builder.cycle(1)
 	elif key == KEY_C:
 		toggle_captain_view()
 	elif key == KEY_P:
@@ -639,8 +639,8 @@ func _press(key: int) -> void:
 	elif key == KEY_G:
 		_combat_ground.toggle_secondary()
 	elif key == KEY_R:
-		if _adventure.ashore and bool(_kingdom.build_mode):
-			_kingdom.rotate_blueprint()
+		if _adventure.ashore and _builder.active:
+			_builder.rotate()
 		else:
 			_combat_ground.manual_reload()
 	elif key == KEY_F:
