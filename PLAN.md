@@ -1,6 +1,6 @@
 # PLAN — Color of the Sea improvements
 
-**Progress: 84 of 84 done (100%)**
+**Progress: 85 of 85 done (100%)**
 
 | # | Task | File | Status |
 |---|---|---|---|
@@ -69,3 +69,4 @@
 | 82 | Creative mode: free and unhurt | scripts/adventure.gd | Done |
 | 83 | Creative mode: free and unhurt | scripts/combat_naval.gd | Done |
 | 84 | Creative mode: free and unhurt | scripts/combat_ground.gd | Done |
+| 85 | Creative mode: free and unhurt | scripts/kingdom.gd | Done |
