@@ -231,7 +231,31 @@ func collide(ship: Node3D) -> float:
 				ship.speed = minf(ship.speed, 1.5)
 	return crash
 
+# The height of the ground as it is drawn. Once an island's mesh exists, everything
+# stands on its triangles, not on the finer curve they were sampled from, so feet
+# do not sink into hills and grass does not hang in the air.
 func height(data: Dictionary, x: float, z: float) -> float:
+	var grid: PackedFloat32Array = data.get("grid", PackedFloat32Array())
+	if not grid.is_empty():
+		var res: int = data.grid_res
+		var wide: float = data.grid_size
+		var gx := (x + wide / 2.0) / wide * res
+		var gz := (z + wide / 2.0) / wide * res
+		if gx >= 0.0 and gz >= 0.0 and gx < res and gz < res:
+			var i := int(gx)
+			var j := int(gz)
+			var fx := gx - i
+			var fz := gz - j
+			var a := j * (res + 1) + i
+			var h10 := grid[a + 1]
+			var h01 := grid[a + res + 1]
+			if fx + fz <= 1.0:  # the two triangles split as in the mesh
+				return grid[a] + (h10 - grid[a]) * fx + (h01 - grid[a]) * fz
+			var h11 := grid[a + res + 2]
+			return h11 + (h01 - h11) * (1.0 - fx) + (h10 - h11) * (1.0 - fz)
+	return _shape(data, x, z)
+
+func _shape(data: Dictionary, x: float, z: float) -> float:
 	var offset: Vector2 = data.offset
 	var n := _noise.get_noise_2d(x + offset.x, z + offset.y)
 	var d: float = Vector2(x, z).length() / data.radius + _noise.get_noise_2d(z * 0.7 + offset.y, x * 0.7 + offset.x) * 0.45
@@ -302,7 +326,9 @@ func info(key: Vector2i) -> Dictionary:
 # A spot on land between two heights that can be walked to from its beach (remembered)
 func spot(data: Dictionary, low: float, high: float) -> Vector3:
 	if data.has("sight"):
-		return data.sight
+		var kept: Vector3 = data.sight
+		kept.y = height(data, kept.x - data.pos.x, kept.z - data.pos.z)
+		return kept
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(data.key) + 7
 	# Port Haven greets sailors on the south-west bay facing the starting sea!
@@ -348,7 +374,7 @@ func _make(key: Vector2i) -> Node3D:
 	var heights := PackedFloat32Array()
 	for j in RES + 1:
 		for i in RES + 1:
-			heights.append(height(data, i * step - size / 2.0, j * step - size / 2.0))
+			heights.append(_shape(data, i * step - size / 2.0, j * step - size / 2.0))
 	var biome: int = int(data.get("biome", 0))
 	for j in RES + 1:
 		for i in RES + 1:
@@ -372,6 +398,11 @@ func _make(key: Vector2i) -> Node3D:
 			var v := j * (RES + 1) + i
 			for index in [v, v + 1, v + RES + 1, v + 1, v + RES + 2, v + RES + 1]:
 				st.add_index(index)
+	var info_now: Dictionary = island.get_meta("info")
+	for d in [data, info_now]:
+		d["grid"] = heights
+		d["grid_res"] = RES
+		d["grid_size"] = size
 	var ground := MeshInstance3D.new()
 	ground.mesh = st.commit()
 	ground.material_override = _ground
