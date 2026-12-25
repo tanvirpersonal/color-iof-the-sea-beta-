@@ -42,21 +42,25 @@ func _process(delta: float) -> void:
 func _edges() -> Vector2:
 	return main._touch._safe_margins() if main._touch else Vector2.ZERO  # notches
 
-# Two narrow columns of blueprints on the left
-func _slot(i: int) -> Rect2:
-	var side := 66.0
-	var at := Vector2(10.0 + _edges().x + (i % 2) * (side + 6.0), size.y / 2.0 - side * 2.0 - 9.0 + (i / 2) * (side + 6.0))
-	return Rect2(at, Vector2(side, side))
+const CARD := Vector2(92, 106)
+const NAVY := Color(0.045, 0.08, 0.125, 0.92)
+const GILT := Color(0.86, 0.66, 0.30)
+const CREAM := Color(1.0, 0.93, 0.78)
 
-# name -> rectangle, a slim column on the right
+# A row of picture cards along the bottom
+func _slot(i: int) -> Rect2:
+	var total: float = main._kingdom.ORDER.size() * (CARD.x + 5.0) - 5.0
+	return Rect2(Vector2((size.x - total) / 2.0 + i * (CARD.x + 5.0), size.y - CARD.y - 10.0), CARD)
+
+# name -> rectangle: a control panel on the left, the big green key bottom right
 func _buttons() -> Dictionary:
-	var right := size.x - 10.0 - _edges().y
-	var out := {"EXIT": Rect2(right - 80, 10, 80, 46)}
-	var y := size.y - 96.0
-	out["PLACE"] = Rect2(right - 86, y, 86, 86)
-	for label in ["ROTATE", "BREAK", "GATHER", "VIEW"]:
-		y -= 60.0
-		out[label] = Rect2(right - 80, y, 80, 52)
+	var left := 14.0 + _edges().x
+	var out := {}
+	var y := 222.0
+	for label in ["ROTATE", "BREAK", "GATHER", "VIEW", "EXIT"]:
+		out[label] = Rect2(left + 8.0, y, 140, 50)
+		y += 56.0
+	out["PLACE"] = Rect2(size.x - 206.0 - _edges().y, size.y - 84.0, 192, 72)
 	return out
 
 func _input(event: InputEvent) -> void:
@@ -145,24 +149,27 @@ func _press_button(at: Vector2) -> bool:
 		if _slot(i).has_point(at):
 			kg.select_structure(kg.ORDER[i])
 			return true
-	return false
+	return _slot(0).merge(_slot(kg.ORDER.size() - 1)).grow(8).has_point(at)
 
-# Clean nautical panels: deep navy glass, thin brass edge, teal selection.
-func _box(r: Rect2, fill := Color(0.035, 0.075, 0.095, 0.88), lit := false) -> void:
-	draw_rect(r, fill)
-	draw_rect(r, Color(0.72, 0.58, 0.31, 0.72), false, 1.0)
-	if lit:
-		draw_rect(r.grow(2), Color(0.22, 0.88, 0.78, 0.95), false, 2.0)
+func _panel(r: Rect2, fill := NAVY, border := Color(GILT, 0.75), width := 2) -> void:
+	var box := StyleBoxFlat.new()
+	box.bg_color = fill
+	box.border_color = border
+	box.set_border_width_all(width)
+	box.set_corner_radius_all(10)
+	box.shadow_color = Color(0, 0, 0, 0.35)
+	box.shadow_size = 5
+	draw_style_box(box, r)
 
 func _draw_grid(kg) -> void:
 	var cam: Camera3D = main._camera._camera
 	var focus: Vector3 = kg.view_focus
 	var extent := 28.0
-	var step := kg.SNAP_GRID
+	var step: float = kg.SNAP_GRID
 	var grid_col := Color(0.36, 0.88, 0.82, 0.24)
 	var major_col := Color(0.84, 0.72, 0.43, 0.34)
 	for i in range(-14, 15):
-		var offset := float(i) * step
+		var offset: float = float(i) * step
 		var col := major_col if posmod(i, 5) == 0 else grid_col
 		var a := Vector3(focus.x - extent, focus.y + 0.10, focus.z + offset)
 		var b := Vector3(focus.x + extent, focus.y + 0.10, focus.z + offset)
@@ -171,10 +178,11 @@ func _draw_grid(kg) -> void:
 		draw_line(cam.unproject_position(a), cam.unproject_position(b), col, 1.0, true)
 		draw_line(cam.unproject_position(c), cam.unproject_position(d), col, 1.0, true)
 
-func _label(at: Vector2, text: String, px: int, col := Color.WHITE) -> void:
+func _label(at: Vector2, text: String, px: int, col := Color.WHITE, centred := true) -> void:
 	var font := ThemeDB.fallback_font
-	at.x -= font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x / 2.0
-	draw_string(font, at + Vector2(2, 2), text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(0, 0, 0, 0.8))
+	if centred:
+		at.x -= font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x / 2.0
+	draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, 4, Color(0, 0, 0, 0.75))
 	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
 
 func _draw() -> void:
@@ -183,29 +191,63 @@ func _draw() -> void:
 	var spec: Dictionary = kg.CATALOG[kg.selected_type]
 	var ok: bool = kg.preview_valid and kg.can_afford(spec.cost)
 	_draw_grid(kg)
+
+	# Title banner
 	var mid := size.x / 2.0
-	var have := "Wood %d   Stone %d   Iron %d   Gold %d" % [int(res.get("wood", 0)), int(res.get("stone", 0)), int(res.get("iron", 0)), int(main._adventure.game.data.gold)]
-	_box(Rect2(mid - 218, 8, 436, 58))
-	_label(Vector2(mid, 29), "KINGDOM BUILDER", 15, Color(0.92, 0.78, 0.48))
-	_label(Vector2(mid, 52), have, 14)
-	_box(Rect2(mid - 210, size.y - 66, 420, 54))
-	_label(Vector2(mid, size.y - 43), "%s  ·  %s  ·  %d°" % [spec.name, kg.cost_text(spec.cost), kg.build_rot_steps * 45], 15)
-	_label(Vector2(mid, size.y - 21), "VALID PLACEMENT" if ok else String(kg.preview_reason), 13, Color(0.35, 1.0, 0.68) if ok else Color(1.0, 0.48, 0.38))
+	_panel(Rect2(mid - 160, 10, 320, 56), NAVY, GILT, 3)
+	Icons.draw(self, "repair", Vector2(mid - 118, 38), 17.0, GILT)
+	_label(Vector2(mid + 16, 48), "Build Mode", 28, Color(1.0, 0.86, 0.48))
+
+	# What is in hand, top right
+	var info := Rect2(size.x - 334 - _edges().y, 10, 320, 92)
+	_panel(info)
+	_label(info.position + Vector2(16, 30), String(spec.name), 18, Color(1.0, 0.86, 0.48), false)
+	_label(info.position + Vector2(16, 54), "%s  ·  %d°" % [kg.cost_text(spec.cost), kg.build_rot_steps * 45], 14, CREAM, false)
+	_label(info.position + Vector2(16, 78), "Ready to build" if ok else String(kg.preview_reason).left(38), 14, Color(0.45, 1.0, 0.6) if ok else Color(1.0, 0.52, 0.42), false)
+
+	# Materials, bottom left
+	var bar := Rect2(14 + _edges().x, size.y - 92, 222, 80)
+	_panel(bar)
+	var have := [["Gold", int(main._adventure.game.data.gold), Color(1.0, 0.78, 0.22)], ["Wood", int(res.get("wood", 0)), Color(0.70, 0.44, 0.20)],
+		["Stone", int(res.get("stone", 0)), Color(0.72, 0.72, 0.68)], ["Iron", int(res.get("iron", 0)), Color(0.50, 0.62, 0.78)]]
+	for i in 4:
+		var at := bar.position + Vector2(16 + (i % 2) * 108, 27 + (i / 2) * 34)
+		draw_circle(at + Vector2(0, -1), 10.0, have[i][2])
+		draw_arc(at + Vector2(0, -1), 10.0, 0, TAU, 20, Color(0, 0, 0, 0.6), 2.0, true)
+		_label(at + Vector2(15, 6), "%s %d" % [have[i][0], have[i][1]], 14, CREAM, false)
+
+	# Picture cards
+	var first := _slot(0)
+	var last := _slot(kg.ORDER.size() - 1)
+	_panel(first.merge(last).grow(7), Color(0.03, 0.055, 0.09, 0.9), GILT, 2)
 	for i in kg.ORDER.size():
 		var id: String = kg.ORDER[i]
 		var r := _slot(i)
 		var can: bool = kg.can_afford(kg.CATALOG[id].cost)
-		_box(r, Color(0.2, 0.2, 0.22, 0.7) if can else Color(0.3, 0.12, 0.12, 0.7), id == kg.selected_type)
-		Icons.draw(self, ICON[id], r.get_center() - Vector2(0, 8), 14.0, Color.WHITE if can else Color(1, 1, 1, 0.45))
-		_label(Vector2(r.get_center().x, r.end.y - 8), SHORT[id], 12)
+		var chosen: bool = id == kg.selected_type
+		_panel(r, Color(0.20, 0.16, 0.08, 0.96) if chosen else Color(0.08, 0.12, 0.17, 0.95),
+			Color(1.0, 0.83, 0.30) if chosen else Color(GILT, 0.35), 4 if chosen else 1)
+		draw_texture_rect(kg.icon(id), Rect2(r.position + Vector2(5, 3), Vector2(82, 82)), false, Color(1, 1, 1, 1.0 if can else 0.4))
+		_label(Vector2(r.get_center().x, r.end.y - 9), String(SHORT[id]).capitalize(), 15, CREAM if can else Color(1.0, 0.55, 0.48))
+
+	# Controls, left
 	var buttons := _buttons()
-	for label in buttons:
-		var r: Rect2 = buttons[label]
-		var fill := Color(0.035, 0.075, 0.095, 0.88)
-		if label == "PLACE":
-			fill = Color(0.08, 0.38, 0.32, 0.94) if ok else Color(0.18, 0.20, 0.21, 0.88)
-		elif label == "EXIT":
-			fill = Color(0.42, 0.12, 0.10, 0.92)
-		_box(r, fill)
-		var shown := "CONFIRM" if label == "PLACE" else ("CANCEL" if label == "EXIT" else label)
-		_label(r.get_center() + Vector2(0, 6), shown, 15 if label == "PLACE" else 13)
+	var side: Rect2 = buttons["ROTATE"].merge(buttons["EXIT"]).grow(8)
+	_panel(side, Color(0.045, 0.08, 0.125, 0.82))
+	var rows := {"ROTATE": ["swap", "Rotate", "R"], "BREAK": ["close", "Break", ""], "GATHER": ["chest", "Gather", ""],
+		"VIEW": ["eye", "View", ""], "EXIT": ["close", "Cancel", "Esc"]}
+	for key in rows:
+		var r: Rect2 = buttons[key]
+		var red: bool = key == "EXIT"
+		_panel(r, Color(0.45, 0.11, 0.09, 0.95) if red else Color(0.10, 0.15, 0.21, 0.95), Color(GILT, 0.45), 1)
+		Icons.draw(self, rows[key][0], Vector2(r.position.x + 24, r.get_center().y), 11.0, CREAM)
+		_label(Vector2(r.position.x + 46, r.get_center().y + 6), rows[key][1], 17, CREAM, false)
+		if rows[key][2] != "" and main._touch == null:
+			_label(Vector2(r.end.x - 20, r.get_center().y + 5), rows[key][2], 12, GILT)
+
+	# The big green BUILD key
+	var build: Rect2 = buttons["PLACE"]
+	_panel(build, Color(0.17, 0.50, 0.17, 0.97) if ok else Color(0.24, 0.27, 0.28, 0.95), Color(0.66, 0.90, 0.42) if ok else Color(GILT, 0.45), 3)
+	var c := Vector2(build.position.x + 44, build.get_center().y)
+	draw_polyline(PackedVector2Array([c + Vector2(-16, 0), c + Vector2(-4, 13), c + Vector2(20, -13)]), Color.WHITE, 7.0, true)
+	_label(Vector2(build.position.x + 124, build.get_center().y + 11), "Build", 32)

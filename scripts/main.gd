@@ -269,6 +269,10 @@ func _process(delta: float) -> void:
 		close = maxf(close, clampf(1.0 - (data.pos.distance_to(_ship.position) - data.radius) / 150.0, 0.0, 1.0))
 	_ambience.update(delta, close, _weather.storm)
 
+# Room taken by a phone's notch on the left
+func _build_left() -> float:
+	return _touch._safe_margins().x if _touch else 0.0
+
 func _stand_at(station: String) -> void:
 	_player.position = _ship.model.station_pos(station)
 

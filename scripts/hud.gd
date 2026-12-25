@@ -314,6 +314,12 @@ func _draw_spyglass() -> void:
 func _draw() -> void:
 	# Building has its own screen; keep this one out of its way
 	if main != null and main._kingdom != null and bool(main._kingdom.build_mode):
+		if not main._ui.is_open():  # only the island map and any message
+			_minimap(Vector2(100 + main._build_left(), 104), main._ship, main._adventure.nearby(3), {}, false)
+			draw_arc(Vector2(100 + main._build_left(), 104), 80.0, 0, TAU, 48, GOLD, 4.0, true)
+			draw_set_transform(Vector2(0, 92))
+			_draw_pulse()
+			draw_set_transform(Vector2.ZERO)
 		return
 	if main == null:
 		return

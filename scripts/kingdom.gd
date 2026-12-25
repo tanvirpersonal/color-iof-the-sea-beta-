@@ -364,8 +364,8 @@ func enter_build_mode(type_id := "") -> void:
 	main._camera.spyglass = false
 	_rebuild_ghost()
 	var spec: Dictionary = CATALOG[selected_type]
-	main._ui.say("Build Mode: %s (%s) — Click/Space: Place · R: Rotate · B/Esc: Exit" % [
-		String(spec.name), cost_text(spec.cost)])
+	main._ui.say("Drag to move the marker, pick a card, then tap Build" if main._ui.touch else
+		"Build Mode: %s (%s) — Space: Build · R: Rotate · B/Esc: Exit" % [String(spec.name), cost_text(spec.cost)])
 
 func exit_build_mode() -> void:
 	if build_mode:
@@ -408,9 +408,52 @@ func tap_view(screen: Vector2) -> void:
 func apply_view() -> void:
 	var cam: Camera3D = main._camera._camera
 	# Strategic island overview: steep, readable isometric angle rather than a captain-follow view.
-	var back := Vector3(0.0, 0.91, 0.414).rotated(Vector3.UP, view_yaw)
+	var back := Vector3(0.0, 0.78, 0.626).rotated(Vector3.UP, view_yaw)
 	cam.global_position = view_focus + back * view_dist
 	cam.look_at(view_focus, Vector3.UP)
+
+var _icons := {}
+
+# A small picture of each structure for the build cards, rendered once from the real model
+func icon(type_id: String) -> Texture2D:
+	if _icons.has(type_id):
+		return _icons[type_id].get_texture()
+	var view := SubViewport.new()
+	view.size = Vector2i(160, 160)
+	view.own_world_3d = true
+	view.transparent_bg = true
+	view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(view)
+	var model := _build_structure_mesh(type_id, true, "", Vector3.ZERO, 0.0)
+	view.add_child(model)
+	var box := AABB()
+	for node in model.find_children("*", "MeshInstance3D", true, false):
+		var part := node as MeshInstance3D
+		var local: AABB = part.transform * part.get_aabb()
+		if part.get_parent() != model:
+			local = (part.get_parent() as Node3D).transform * local
+		box = local if box.size == Vector3.ZERO else box.merge(local)
+	var floor_cut := maxf(box.position.y, -0.4)  # leave the buried foundation out
+	box.size.y -= floor_cut - box.position.y
+	box.position.y = floor_cut
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-45, -35, 0)
+	sun.light_energy = 1.3
+	view.add_child(sun)
+	var env := Environment.new()
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.66, 0.70, 0.78)
+	var world := WorldEnvironment.new()
+	world.environment = env
+	view.add_child(world)
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = maxf(maxf(box.size.x, box.size.z), box.size.y) * 1.15
+	view.add_child(cam)
+	var centre := box.get_center()
+	cam.look_at_from_position(centre + Vector3(1.0, 0.85, 1.35).normalized() * 60.0, centre)
+	_icons[type_id] = view
+	return view.get_texture()
 
 # No captain, guards or raiders in the way while building
 func show_people(on: bool) -> void:
