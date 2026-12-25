@@ -201,6 +201,8 @@ func add_resources(wood := 0, stone := 0, iron := 0, announce := "") -> void:
 			main._ui.say("%s (%s)" % [announce, ", ".join(PackedStringArray(parts))])
 
 func can_afford(cost: Dictionary) -> bool:
+	if Game.CREATIVE:
+		return true
 	var r := res_dict()
 	var g: Game = main._adventure.game
 	return (int(r.get("wood", 0)) >= int(cost.get("wood", 0))
@@ -209,6 +211,8 @@ func can_afford(cost: Dictionary) -> bool:
 		and int(g.data.gold) >= int(cost.get("gold", 0)))
 
 func spend_cost(cost: Dictionary) -> bool:
+	if Game.CREATIVE:
+		return true
 	if not can_afford(cost):
 		return false
 	var r := res_dict()
@@ -261,7 +265,7 @@ func claim_current_island() -> bool:
 
 	# Must defeat any living Corsair Captain guarding the island before claiming sovereignty!
 	for r in main._combat_ground.raiders:
-		if float(r.hp) > 0.0 and bool(r.is_captain):
+		if not Game.CREATIVE and float(r.hp) > 0.0 and bool(r.is_captain):
 			main._ui.say("Defeat the Island's Corsair Captain first to claim %s!" % String(isl.name))
 			return false
 
