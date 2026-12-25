@@ -47,20 +47,7 @@ func _ready() -> void:
 	_coin = _player("coin_pickup", -8.0)
 	_theme = _player("sea_shanty_theme", -18.0)
 
-	_bell = _synth_player(_make_bell(), -10.0)
-	_fanfare = _synth_player(_make_fanfare(), -11.0)
-	_whale = _synth_player(_make_whale_song(), -12.0)
-	_step_sand = _synth_player(_make_step(true), -16.0)
-	_step_wood = _synth_player(_make_step(false), -15.0)
-	_spy_click = _synth_player(_make_click(), -14.0)
-	_cannon_boom = _synth_player(_make_cannon_boom(), -5.0)
-	_rifle_shot = _synth_player(_make_rifle_shot(), -6.5)
-	_sword_slash = _synth_player(_make_sword_slash(), -10.0)
-	_sword_clang = _synth_player(_make_sword_clang(), -8.5)
-	_wood_hit = _synth_player(_make_wood_hit(), -7.5)
-	_splash_hit = _synth_player(_make_splash(), -10.5)
-	_repair_hit = _synth_player(_make_repair_hammer(), -9.5)
-
+	# Synthesized nautical SFX are built lazily on first use so startup & loading stay lag-free!
 	_waves.finished.connect(_waves.play)
 	_waves.play()
 	apply_audio(Quality.load_audio())
@@ -89,51 +76,80 @@ func coin() -> void:
 	_coin.play()
 
 func bell() -> void:
+	if _bell == null:
+		_bell = _synth_player(_make_bell(), -10.0)
 	_bell.pitch_scale = randf_range(0.97, 1.03)
 	_bell.play()
 
 func fanfare() -> void:
+	if _fanfare == null:
+		_fanfare = _synth_player(_make_fanfare(), -11.0)
 	_fanfare.play()
 
 func whale_call() -> void:
+	if _whale == null:
+		_whale = _synth_player(_make_whale_song(), -12.0)
 	_whale.pitch_scale = randf_range(0.88, 1.12)
 	_whale.play()
 
 func footstep(ashore: bool) -> void:
-	var p := _step_sand if ashore else _step_wood
-	p.pitch_scale = randf_range(0.85, 1.18)
-	p.play()
+	if ashore:
+		if _step_sand == null:
+			_step_sand = _synth_player(_make_step(true), -16.0)
+		_step_sand.pitch_scale = randf_range(0.85, 1.18)
+		_step_sand.play()
+	else:
+		if _step_wood == null:
+			_step_wood = _synth_player(_make_step(false), -15.0)
+		_step_wood.pitch_scale = randf_range(0.85, 1.18)
+		_step_wood.play()
 
 func spyglass_click(opening: bool) -> void:
+	if _spy_click == null:
+		_spy_click = _synth_player(_make_click(), -14.0)
 	_spy_click.pitch_scale = 1.15 if opening else 0.85
 	_spy_click.play()
 
 func cannon_fire(dist_scale := 1.0) -> void:
+	if _cannon_boom == null:
+		_cannon_boom = _synth_player(_make_cannon_boom(), -5.0)
 	_cannon_boom.pitch_scale = randf_range(0.88, 1.08)
 	_cannon_boom.volume_db = lerpf(-18.0, -5.0, clampf(dist_scale, 0.08, 1.0))
 	_cannon_boom.play()
 
 func rifle_fire() -> void:
+	if _rifle_shot == null:
+		_rifle_shot = _synth_player(_make_rifle_shot(), -6.5)
 	_rifle_shot.pitch_scale = randf_range(0.94, 1.08)
 	_rifle_shot.play()
 
 func sword_swing() -> void:
+	if _sword_slash == null:
+		_sword_slash = _synth_player(_make_sword_slash(), -10.0)
 	_sword_slash.pitch_scale = randf_range(0.92, 1.14)
 	_sword_slash.play()
 
 func sword_parry() -> void:
+	if _sword_clang == null:
+		_sword_clang = _synth_player(_make_sword_clang(), -8.5)
 	_sword_clang.pitch_scale = randf_range(0.94, 1.12)
 	_sword_clang.play()
 
 func wood_impact() -> void:
+	if _wood_hit == null:
+		_wood_hit = _synth_player(_make_wood_hit(), -7.5)
 	_wood_hit.pitch_scale = randf_range(0.88, 1.12)
 	_wood_hit.play()
 
 func water_splash() -> void:
+	if _splash_hit == null:
+		_splash_hit = _synth_player(_make_splash(), -10.5)
 	_splash_hit.pitch_scale = randf_range(0.86, 1.15)
 	_splash_hit.play()
 
 func repair_hammer() -> void:
+	if _repair_hit == null:
+		_repair_hit = _synth_player(_make_repair_hammer(), -9.5)
 	_repair_hit.pitch_scale = randf_range(0.92, 1.10)
 	_repair_hit.play()
 

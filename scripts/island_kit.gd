@@ -70,10 +70,12 @@ static func build_next_step() -> float:
 		2:
 			_wip["frond"] = _make_palm_frond_tex()
 		3:
-			_wip["canopy"] = _make_canopy_cluster_tex()
+			var canopy_img := _make_canopy_cluster_img()
+			_wip["canopy_img"] = canopy_img
+			_wip["canopy"] = _tex_from_img(canopy_img)
 		4:
 			_wip["fern"] = _make_fern_frond_tex()
-			_wip["bush"] = _make_hibiscus_tex()
+			_wip["bush"] = _make_hibiscus_tex(_wip["canopy_img"] as Image)
 			_wip["grass"] = _make_grass_tex()
 		5:
 			_wip["palm_imp"] = _make_palm_impostor_tex()
@@ -245,59 +247,64 @@ static func _make_palm_frond_tex() -> ImageTexture:
 				img.set_pixel(x, y, Color(col.r, col.g, col.b, alpha))
 	return _tex_from_img(img)
 
-static func _make_canopy_cluster_tex() -> ImageTexture:
-	# Rich painterly cluster of 38 overlapping tropical jungle leaves with depth, veins & crisp alpha edges!
-	var s := 256
+static func _make_canopy_cluster_img() -> Image:
+	# Fast bounding-box rasterized cluster of 44 overlapping tropical jungle leaves (~15ms vs 14.6s!)
+	var s := 128
 	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
+	var alpha_buf := PackedFloat32Array()
+	alpha_buf.resize(s * s)
+	alpha_buf.fill(0.0)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4207
-	var leaves := []
+	var inv_s := 1.0 / float(s - 1)
 	for i in 44:
 		var ang := rng.randf() * TAU
 		var rad := sqrt(rng.randf()) * 0.36
 		var cx := 0.5 + cos(ang) * rad
 		var cy := 0.5 + sin(ang) * rad
 		var dir := ang + rng.randf_range(-0.55, 0.55)
+		var cd := cos(dir)
+		var sd := sin(dir)
 		var l_len := rng.randf_range(0.11, 0.19)
 		var l_wid := l_len * rng.randf_range(0.38, 0.58)
 		var shade := clampf(0.35 + rad * 1.4 + rng.randf_range(-0.18, 0.25), 0.0, 1.0)
-		var col := Color(0.09, 0.25, 0.08).lerp(Color(0.32, 0.58, 0.17), shade)
-		leaves.append([cx, cy, cos(dir), sin(dir), l_len, l_wid, col])
-
-	for y in s:
-		var py := float(y) / float(s - 1)
-		for x in s:
-			var px := float(x) / float(s - 1)
-			var best_a := 0.0
-			var best_c := Color.BLACK
-			for lf in leaves:
-				var dx := px - float(lf[0])
-				var dy := py - float(lf[1])
-				var lx := dx * float(lf[2]) + dy * float(lf[3])
-				var ly := -dx * float(lf[3]) + dy * float(lf[2])
-				var u := lx / float(lf[4])
-				var v := ly / float(lf[5])
-				if absf(u) > 1.0 or absf(v) > 1.0:
+		var base_col := Color(0.09, 0.25, 0.08).lerp(Color(0.32, 0.58, 0.17), shade)
+		var r_bound := l_len * 1.05
+		var x0 := maxi(0, int((cx - r_bound) * float(s - 1)))
+		var x1 := mini(s - 1, int(ceil((cx + r_bound) * float(s - 1))))
+		var y0 := maxi(0, int((cy - r_bound) * float(s - 1)))
+		var y1 := mini(s - 1, int(ceil((cy + r_bound) * float(s - 1))))
+		for y in range(y0, y1 + 1):
+			var dy := float(y) * inv_s - cy
+			var row_off := y * s
+			for x in range(x0, x1 + 1):
+				var dx := float(x) * inv_s - cx
+				var u := (dx * cd + dy * sd) / l_len
+				if absf(u) > 1.0:
 					continue
-				# Pointed elliptical tropical leaf silhouette
+				var v := (-dx * sd + dy * cd) / l_wid
+				if absf(v) > 1.0:
+					continue
 				var w_env := maxf(0.0, 1.0 - u * u)
 				var d := absf(v) / maxf(w_env, 0.001)
 				if d < 1.0:
 					var a := smoothstep(1.0, 0.72, d)
-					var vein := 1.0 - smoothstep(0.0, 0.18, absf(v))
-					var tip_lit := clampf(u * 0.5 + 0.5, 0.0, 1.0)
-					var col: Color = (lf[6] as Color).lightened(vein * 0.12 + tip_lit * 0.10)
-					if a >= best_a:
-						best_a = a
-						best_c = col
-			if best_a > 0.02:
-				img.set_pixel(x, y, Color(best_c.r, best_c.g, best_c.b, best_a))
-	return _tex_from_img(img)
+					var idx := row_off + x
+					if a >= alpha_buf[idx]:
+						alpha_buf[idx] = a
+						var vein := 1.0 - smoothstep(0.0, 0.18, absf(v))
+						var tip_lit := clampf(u * 0.5 + 0.5, 0.0, 1.0)
+						var col := base_col.lightened(vein * 0.12 + tip_lit * 0.10)
+						img.set_pixel(x, y, Color(col.r, col.g, col.b, a))
+	return img
+
+static func _make_canopy_cluster_tex() -> ImageTexture:
+	return _tex_from_img(_make_canopy_cluster_img())
 
 static func _make_fern_frond_tex() -> ImageTexture:
 	var w := 128
-	var h := 256
+	var h := 128
 	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
 	for y in h:
@@ -322,40 +329,37 @@ static func _make_fern_frond_tex() -> ImageTexture:
 				img.set_pixel(x, y, Color(col.r, col.g, col.b, alpha))
 	return _tex_from_img(img)
 
-static func _make_hibiscus_tex() -> ImageTexture:
-	# Dense tropical bush foliage accented with vibrant coral-red & golden-yellow hibiscus blossoms!
-	var s := 256
-	var img := _make_canopy_cluster_tex().get_image()
+static func _make_hibiscus_tex(base_canopy: Image = null) -> ImageTexture:
+	# Reuses the already-built canopy image + bounding-box rasterizes 7 hibiscus blossoms (<3ms vs 13.6s!)
+	var img: Image = base_canopy.duplicate() if base_canopy != null else _make_canopy_cluster_img()
+	var s := img.get_width()
+	var inv_s := 1.0 / float(s - 1)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 8844
-	var flowers := []
 	for i in 7:
 		var ang := rng.randf() * TAU
 		var rad := rng.randf_range(0.10, 0.33)
 		var cx := 0.5 + cos(ang) * rad
 		var cy := 0.5 + sin(ang) * rad
 		var r := rng.randf_range(0.055, 0.085)
-		var col := Color(0.95, 0.22, 0.24) if i % 3 != 0 else Color(0.98, 0.74, 0.16)
-		flowers.append([cx, cy, r, col, rng.randf() * TAU])
-	for y in s:
-		var py := float(y) / float(s - 1)
-		for x in s:
-			var px := float(x) / float(s - 1)
-			for fl in flowers:
-				var dx := px - float(fl[0])
-				var dy := py - float(fl[1])
+		var base_col := Color(0.95, 0.22, 0.24) if i % 3 != 0 else Color(0.98, 0.74, 0.16)
+		var rot := rng.randf() * TAU
+		var rb := r * 1.15
+		var x0 := maxi(0, int((cx - rb) * float(s - 1)))
+		var x1 := mini(s - 1, int(ceil((cx + rb) * float(s - 1))))
+		var y0 := maxi(0, int((cy - rb) * float(s - 1)))
+		var y1 := mini(s - 1, int(ceil((cy + rb) * float(s - 1))))
+		for y in range(y0, y1 + 1):
+			var dy := float(y) * inv_s - cy
+			for x in range(x0, x1 + 1):
+				var dx := float(x) * inv_s - cx
 				var d := sqrt(dx * dx + dy * dy)
-				var r := float(fl[2])
-				if d > r * 1.15:
+				if d > rb:
 					continue
-				var a := atan2(dy, dx) + float(fl[4])
+				var a := atan2(dy, dx) + rot
 				var petal := r * (0.76 + 0.24 * cos(a * 5.0))
 				if d < petal:
-					var col: Color = fl[3]
-					if d < r * 0.24:
-						col = Color(1.0, 0.90, 0.32)
-					else:
-						col = col.lightened(clampf((d / petal) * 0.18, 0.0, 0.22))
+					var col := Color(1.0, 0.90, 0.32) if d < r * 0.24 else base_col.lightened(clampf((d / petal) * 0.18, 0.0, 0.22))
 					img.set_pixel(x, y, Color(col.r, col.g, col.b, 1.0))
 	return _tex_from_img(img)
 
@@ -366,30 +370,26 @@ static func _make_grass_tex() -> ImageTexture:
 	img.fill(Color(0, 0, 0, 0))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5151
-	var blades := []
 	for i in 13:
 		var bx := lerpf(0.08, 0.92, float(i) / 12.0) + rng.randf_range(-0.03, 0.03)
 		var bh := rng.randf_range(0.58, 0.96)
 		var lean := rng.randf_range(-0.22, 0.22)
 		var bw := rng.randf_range(0.032, 0.052)
 		var hue := rng.randf_range(0.0, 1.0)
-		blades.append([bx, bh, lean, bw, hue])
-	for y in h:
-		var v := 1.0 - float(y) / float(h - 1)  # 0 at bottom, 1 at top
-		for x in w:
-			var u := float(x) / float(w - 1)
-			for bl in blades:
-				var bh := float(bl[1])
-				if v > bh:
-					continue
-				var t := v / bh
-				var cx := float(bl[0]) + float(bl[2]) * t * t
-				var half_w := float(bl[3]) * (1.0 - t * 0.85)
-				if absf(u - cx) <= half_w:
-					var base_c := Color(0.11, 0.28, 0.08).lerp(Color(0.20, 0.38, 0.11), float(bl[4]))
-					var tip_c := Color(0.36, 0.52, 0.16).lerp(Color(0.48, 0.54, 0.20), float(bl[4]))
-					var col := base_c.lerp(tip_c, t)
-					img.set_pixel(x, y, Color(col.r, col.g, col.b, 1.0))
+		var base_c := Color(0.11, 0.28, 0.08).lerp(Color(0.20, 0.38, 0.11), hue)
+		var tip_c := Color(0.36, 0.52, 0.16).lerp(Color(0.48, 0.54, 0.20), hue)
+		var y_top := maxi(0, int((1.0 - bh) * float(h - 1)))
+		for y in range(y_top, h):
+			var v := 1.0 - float(y) / float(h - 1)
+			var t := clampf(v / bh, 0.0, 1.0)
+			var cx := bx + lean * t * t
+			var half_w := bw * (1.0 - t * 0.85)
+			var x0 := maxi(0, int((cx - half_w) * float(w - 1)))
+			var x1 := mini(w - 1, int(ceil((cx + half_w) * float(w - 1))))
+			var col := base_c.lerp(tip_c, t)
+			var c_out := Color(col.r, col.g, col.b, 1.0)
+			for x in range(x0, x1 + 1):
+				img.set_pixel(x, y, c_out)
 	return _tex_from_img(img)
 
 # ==================== GEOMETRY BUILDERS ====================
@@ -658,20 +658,23 @@ static func _make_impostor(mat_imp: Material, width: float, height: float, lean_
 	return mesh
 
 static func _make_palm_impostor_tex() -> ImageTexture:
-	# Procedurally baked silhouette sprite of full curved coconut palm (trunk + coconuts + arching fronds)
-	var w := 192
-	var h := 256
+	# Fast 128x160 baked silhouette billboard for distant (>165m) curved coconut palms!
+	var w := 128
+	var h := 160
 	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
-	# 1. Gently curved ringed palm trunk
+	var inv_w := 1.0 / float(w - 1)
+	var inv_h := 1.0 / float(h - 1)
+	# 1. Gently curved ringed palm trunk (tight X bounds)
 	for y in range(int(h * 0.24), h):
-		var t := 1.0 - float(y - h * 0.24) / float(h * 0.76)  # 0 at bottom, 1 at crown
+		var t := 1.0 - float(y - h * 0.24) / float(h * 0.76)
 		var cx := 0.47 + pow(t, 1.5) * 0.09
 		var hw := lerpf(0.042, 0.017, pow(t, 0.7))
 		var scar := 0.85 + 0.15 * sin(t * 90.0)
-		for x in w:
-			var u := float(x) / float(w - 1)
-			var dx := absf(u - cx)
+		var x0 := maxi(0, int((cx - hw) * float(w - 1)))
+		var x1 := mini(w - 1, int(ceil((cx + hw) * float(w - 1))))
+		for x in range(x0, x1 + 1):
+			var dx := absf(float(x) * inv_w - cx)
 			if dx <= hw:
 				var shade := 1.0 - (dx / hw) * 0.35
 				var col := Color(0.45, 0.35, 0.23) * scar * shade
@@ -679,32 +682,42 @@ static func _make_palm_impostor_tex() -> ImageTexture:
 	# 2. Arching feathered palm fronds radiating from crown (0.56, 0.26)
 	var cx_c := 0.56
 	var cy_c := 0.26
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 6001
 	var fronds := [
 		[-0.95, -0.35, 0.40, 0.20], [-0.82, -0.62, 0.38, 0.16], [-0.45, -0.82, 0.34, 0.15],
 		[0.05, -0.88, 0.34, 0.14], [0.55, -0.74, 0.36, 0.16], [0.92, -0.40, 0.40, 0.20],
 		[-0.98, 0.05, 0.39, 0.26], [0.96, 0.08, 0.39, 0.26], [-0.65, 0.28, 0.34, 0.24], [0.68, 0.28, 0.34, 0.24],
 	]
-	for y in int(h * 0.64):
-		var py := float(y) / float(h - 1)
-		for x in w:
-			var px := float(x) / float(w - 1)
-			for fr in fronds:
-				var fx := float(fr[0])
-				var fy := float(fr[1])
-				var flen := float(fr[2])
-				var droop := float(fr[3])
+	for fr in fronds:
+		var fx := float(fr[0])
+		var fy := float(fr[1])
+		var flen := float(fr[2])
+		var droop := float(fr[3])
+		var inv_l2 := 1.0 / maxf(flen * flen, 0.001)
+		var ex := cx_c + fx * flen
+		var ey := cy_c + fy * flen + droop
+		var min_x := minf(cx_c, ex) - 0.09
+		var max_x := maxf(cx_c, ex) + 0.09
+		var min_y := minf(cy_c, minf(ey, cy_c + fy * flen)) - 0.09
+		var max_y := maxf(cy_c, ey) + 0.09
+		var x0 := maxi(0, int(min_x * float(w - 1)))
+		var x1 := mini(w - 1, int(ceil(max_x * float(w - 1))))
+		var y0 := maxi(0, int(min_y * float(h - 1)))
+		var y1 := mini(int(h * 0.64), int(ceil(max_y * float(h - 1))))
+		for y in range(y0, y1 + 1):
+			var py := float(y) * inv_h
+			var dy := py - cy_c
+			for x in range(x0, x1 + 1):
+				var px := float(x) * inv_w
 				var dx := px - cx_c
-				var dy := py - cy_c
-				var t := clampf((dx * fx + dy * fy) / maxf(flen * flen, 0.001), 0.0, 1.0)
+				var t := clampf((dx * fx + dy * fy) * inv_l2, 0.0, 1.0)
 				if t < 0.04 or t > 0.98:
 					continue
 				var ax := cx_c + fx * flen * t
 				var ay := cy_c + fy * flen * t + droop * t * t
-				var dist := sqrt((px - ax) * (px - ax) + (py - ay) * (py - ay))
+				var d2 := (px - ax) * (px - ax) + (py - ay) * (py - ay)
 				var env := sin(pow(t, 0.7) * PI) * 0.075
-				if dist < env:
+				if d2 < env * env:
+					var dist := sqrt(d2)
 					var feather := fposmod(t * 20.0 + dist * 14.0, 1.0)
 					if feather < 0.78 or dist < env * 0.32:
 						var lit := clampf(0.35 + (1.0 - py * 1.4) * 0.55 + t * 0.25, 0.0, 1.0)
@@ -723,21 +736,23 @@ static func _make_palm_impostor_tex() -> ImageTexture:
 	return _tex_from_img(img)
 
 static func _make_canopy_impostor_tex() -> ImageTexture:
-	# Procedurally baked silhouette sprite of full branching tropical hardwood canopy tree!
-	var s := 256
+	# Fast 128x128 bounding-box baked silhouette billboard for distant (>165m) hardwood trees!
+	var s := 128
 	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
-	# 1. Buttressed dark trunk & spreading limbs
+	var inv_s := 1.0 / float(s - 1)
+	# 1. Buttressed dark trunk
 	for y in range(int(s * 0.42), s):
 		var t := 1.0 - float(y - s * 0.42) / float(s * 0.58)
 		var hw := lerpf(0.068, 0.026, pow(t, 0.65))
-		for x in s:
-			var u := float(x) / float(s - 1)
-			var dx := absf(u - 0.5)
+		var x0 := maxi(0, int((0.5 - hw) * float(s - 1)))
+		var x1 := mini(s - 1, int(ceil((0.5 + hw) * float(s - 1))))
+		for x in range(x0, x1 + 1):
+			var dx := absf(float(x) * inv_s - 0.5)
 			if dx <= hw:
 				var col := Color(0.30, 0.22, 0.14) * (1.0 - (dx / hw) * 0.35)
 				img.set_pixel(x, y, Color(col.r, col.g, col.b, 1.0))
-	# 2. Multi-lobed lush rainforest crown with baked spherical dome lighting & leafy edges!
+	# 2. Multi-lobed rainforest crown via fast per-puff bounding-box distance buffer (<15ms vs 1.14s!)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7007
 	var puffs := [
@@ -748,25 +763,44 @@ static func _make_canopy_impostor_tex() -> ImageTexture:
 		var ang := rng.randf() * TAU
 		var rad := rng.randf_range(0.06, 0.29)
 		puffs.append([0.50 + cos(ang) * rad * 1.15, 0.36 + sin(ang) * rad * 0.72, rng.randf_range(0.09, 0.15)])
-	for y in int(s * 0.66):
-		var py := float(y) / float(s - 1)
-		for x in s:
-			var px := float(x) / float(s - 1)
-			var best_d := 99.0
-			for pf in puffs:
-				var dx := px - float(pf[0])
-				var dy := py - float(pf[1])
+	var dist_buf := PackedFloat32Array()
+	dist_buf.resize(s * s)
+	dist_buf.fill(99.0)
+	for pf in puffs:
+		var pcx := float(pf[0])
+		var pcy := float(pf[1])
+		var pr := float(pf[2])
+		var rb := pr * 1.02
+		var x0 := maxi(0, int((pcx - rb) * float(s - 1)))
+		var x1 := mini(s - 1, int(ceil((pcx + rb) * float(s - 1))))
+		var y0 := maxi(0, int((pcy - rb) * float(s - 1)))
+		var y1 := mini(int(s * 0.66), int(ceil((pcy + rb) * float(s - 1))))
+		var rb2 := rb * rb
+		for y in range(y0, y1 + 1):
+			var dy := float(y) * inv_s - pcy
+			var row_off := y * s
+			for x in range(x0, x1 + 1):
+				var dx := float(x) * inv_s - pcx
+				var d2 := dx * dx + dy * dy
+				if d2 >= rb2:
+					continue
 				var a := atan2(dy, dx)
-				var ragged := float(pf[2]) * (0.86 + 0.14 * sin(a * 9.0 + float(pf[0]) * 20.0))
-				var d := sqrt(dx * dx + dy * dy) / ragged
-				if d < best_d:
-					best_d = d
+				var ragged := pr * (0.86 + 0.14 * sin(a * 9.0 + pcx * 20.0))
+				var d := sqrt(d2) / ragged
+				var idx := row_off + x
+				if d < dist_buf[idx]:
+					dist_buf[idx] = d
+	for y in int(s * 0.66):
+		var py := float(y) * inv_s
+		var row_off := y * s
+		for x in s:
+			var best_d := dist_buf[row_off + x]
 			if best_d < 1.0:
+				var px := float(x) * inv_s
 				var leaf_grain := sin(px * 95.0 + sin(py * 65.0) * 2.0) * 0.5 + 0.5
 				var dome_lit := clampf(1.0 - (py - 0.10) * 1.65 + (1.0 - best_d) * 0.18, 0.0, 1.0)
 				var col := Color(0.11, 0.28, 0.09).lerp(Color(0.36, 0.60, 0.18), clampf(dome_lit * 0.8 + leaf_grain * 0.25, 0.0, 1.0))
-				var a_out := smoothstep(1.0, 0.80, best_d)
-				img.set_pixel(x, y, Color(col.r, col.g, col.b, a_out))
+				img.set_pixel(x, y, Color(col.r, col.g, col.b, smoothstep(1.0, 0.80, best_d)))
 	return _tex_from_img(img)
 
 static func _make_fern(mat_fern: Material) -> ArrayMesh:

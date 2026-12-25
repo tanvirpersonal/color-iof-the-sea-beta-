@@ -759,7 +759,7 @@ func _noise(frequency: float, as_normal: bool) -> NoiseTexture2D:
 	tex.noise = noise
 	return tex
 
-# Dense grid near the ship, larger triangles far away
+# Dense grid near the ship, larger triangles far away (fast PackedArray build — zero SurfaceTool overhead!)
 func _water_mesh() -> ArrayMesh:
 	var coords: Array[float] = [0.0]
 	var x := 0.0
@@ -770,26 +770,48 @@ func _water_mesh() -> ArrayMesh:
 		x += step
 		coords.append(x)
 		coords.push_front(-x)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var n := coords.size()
+	var vcount := n * n
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	verts.resize(vcount)
+	norms.resize(vcount)
+	norms.fill(Vector3.UP)
+	var vi := 0
 	for z in coords:
 		for cx in coords:
-			st.set_normal(Vector3.UP)
-			st.add_vertex(Vector3(cx, 0, z))
+			verts[vi] = Vector3(cx, 0.0, z)
+			vi += 1
+	var icount := (n - 1) * (n - 1) * 6
+	var indices := PackedInt32Array()
+	indices.resize(icount)
+	var ii := 0
 	for j in n - 1:
+		var row := j * n
 		for i in n - 1:
-			var v := j * n + i
-			for index in [v, v + 1, v + n, v + 1, v + n + 1, v + n]:
-				st.add_index(index)
-	return st.commit()
+			var v := row + i
+			indices[ii] = v
+			indices[ii + 1] = v + 1
+			indices[ii + 2] = v + n
+			indices[ii + 3] = v + 1
+			indices[ii + 4] = v + n + 1
+			indices[ii + 5] = v + n
+			ii += 6
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 func _setup_water() -> void:
 	_water_mat.shader = preload("res://shaders/water.gdshader")
 	_water_mat.set_shader_parameter("ripple_normal", _noise(0.018, true))
 	_water_mat.set_shader_parameter("foam_noise", _noise(0.03, false))
 	_water = MeshInstance3D.new()
-	_water.mesh = _water_mesh()
+	# Water mesh is built once cleanly in set_quality() at the active CELL size!
 	_water.material_override = _water_mat
 	_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_water.extra_cull_margin = 8.0
