@@ -3,7 +3,7 @@ extends Node3D
 # carrying a warm brass hand-lantern at dusk/night or when toggled with L.
 
 const SPEED := 4.5
-const CAPTAIN_SCENE := preload("res://models/captain.glb")
+const PirateBody := preload("res://scripts/pirate_body.gd")
 
 signal stepped(ashore: bool)
 
@@ -25,7 +25,7 @@ var _step_accum := 0.0
 var _moving := false
 
 func _ready() -> void:
-	_rig = CAPTAIN_SCENE.instantiate() as Node3D
+	_rig = PirateBody.make("captain")
 	add_child(_rig)
 	_leg_l = _rig.find_child("LegL", true, false) as Node3D
 	_leg_r = _rig.find_child("LegR", true, false) as Node3D

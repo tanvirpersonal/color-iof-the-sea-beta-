@@ -2,7 +2,7 @@ extends Node3D
 # Phase 2B — Pirate Personal Weapons (1: Cutlass / Boarding Knife, 2: Flintlock Rifle / Musket),
 # 1st-Person Viewmodels + 3rd-Person Hand Attachment, Parry/ADS, Bandage Healing, and Hostile Island Raiders!
 
-const CAPTAIN_SCENE := preload("res://models/captain.glb")
+const PirateBody := preload("res://scripts/pirate_body.gd")
 
 const WEAPON_NONE := 0
 const WEAPON_CUTLASS := 1
@@ -461,23 +461,11 @@ func _create_raider(pos: Vector3, rname: String, is_cap: bool, has_gun: bool, ma
 		holder.scale = Vector3.ONE * 1.08
 	add_child(holder)
 
-	var rig := CAPTAIN_SCENE.instantiate() as Node3D
+	var rig: Node3D = PirateBody.make("raider_captain" if is_cap else ("gunner" if has_gun else "raider"))
 	holder.add_child(rig)
 	var lantern := rig.find_child("HandLantern", true, false) as Node3D
 	if lantern:
 		lantern.visible = false
-
-	# Tint coat crimson/charcoal so hostile raiders stand out clearly from friendly crew
-	var coat_mat := StandardMaterial3D.new()
-	coat_mat.albedo_color = Color(0.58, 0.09, 0.08) if is_cap else (Color(0.22, 0.24, 0.28) if has_gun else Color(0.42, 0.14, 0.10))
-	coat_mat.roughness = 0.85
-	for mi in rig.find_children("*", "MeshInstance3D", true, false):
-		var m := mi as MeshInstance3D
-		if m.name.contains("Torso") or m.name.contains("Body") or m.name.contains("Coat"):
-			m.material_override = coat_mat
-	if is_cap:
-		# Sleek crimson-and-gold feather plume on the side of the Corsair Captain's tricorne hat
-		MeshKit.add(rig, MeshKit.box(Vector3(0.04, 0.24, 0.10)), Color(0.92, 0.16, 0.12), Vector3(0.16, 1.78, -0.02), Vector3(-18, 0, -22))
 
 	var arm_r := rig.find_child("ArmR", true, false) as Node3D
 	if arm_r:

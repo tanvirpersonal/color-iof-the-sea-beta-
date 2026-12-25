@@ -34,8 +34,8 @@ func setup(owner_node: Node) -> void:
 	main = owner_node
 	_blade_mesh = _build_blade_mesh()
 	_flower_mesh = SphereMesh.new()
-	_flower_mesh.radius = 0.07
-	_flower_mesh.height = 0.14
+	_flower_mesh.radius = 0.035
+	_flower_mesh.height = 0.04
 	_flower_mesh.radial_segments = 8
 	_flower_mesh.rings = 4
 

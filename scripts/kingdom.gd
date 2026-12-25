@@ -4,7 +4,7 @@ extends Node3D
 # Shared Crew Vault / Armory Crafting, and Streamed Island Persistence.
 
 const FLAG_SHADER := preload("res://shaders/summit_flag.gdshader")
-const CAPTAIN_SCENE := preload("res://models/captain.glb")
+const PirateBody := preload("res://scripts/pirate_body.gd")
 const SNAP_GRID := 2.0
 
 const CATALOG := {
@@ -327,7 +327,7 @@ func _populate_kingdom_on_node(island_node: Node3D, data: Dictionary, kd: Dictio
 	var bp: Array = kd.get("banner_pos", [0.0, 2.5, 0.0])
 	if bp.size() >= 3:
 		var bnode := _build_sovereign_banner()
-		bnode.position = Vector3(float(bp[0]), float(bp[1]), float(bp[2]))
+		bnode.position = Vector3(float(bp[0]), main._islands.height(data, float(bp[0]), float(bp[2])), float(bp[2]))
 		kroot.add_child(bnode)
 
 	# 2. All constructed modular stronghold structures
@@ -339,6 +339,8 @@ func _populate_kingdom_on_node(island_node: Node3D, data: Dictionary, kd: Dictio
 		var pos_a: Array = s.get("pos", [0.0, 2.0, 0.0])
 		var lpos := Vector3(float(pos_a[0]), float(pos_a[1]), float(pos_a[2]))
 		var srot := float(s.get("rot", 0.0))
+		if not bool(CATALOG[stype].shore):
+			lpos.y = main._islands.height(data, lpos.x, lpos.z)  # sit on the drawn ground
 		var snode := _build_structure_mesh(stype, false, kstr, island_node.position + lpos, srot)
 		snode.position = lpos
 		snode.rotation.y = srot
@@ -843,9 +845,6 @@ func spawn_friendly_guards(island: Dictionary) -> void:
 	var kd := kingdom_for(island.key)
 	var bp: Array = kd.get("banner_pos", [0.0, 2.0, 0.0])
 	var centre := Vector3(island.pos) + Vector3(float(bp[0]), float(bp[1]), float(bp[2]))
-	var blue_coat := StandardMaterial3D.new()
-	blue_coat.albedo_color = Color(0.14, 0.28, 0.48)
-	blue_coat.roughness = 0.82
 	for i in 2:
 		var off := Vector3(2.6 if i == 0 else -2.6, 0.0, 1.8)
 		var wx := centre.x + off.x
@@ -856,15 +855,11 @@ func spawn_friendly_guards(island: Dictionary) -> void:
 		var holder := Node3D.new()
 		holder.position = Vector3(wx, wy, wz)
 		add_child(holder)
-		var rig := CAPTAIN_SCENE.instantiate() as Node3D
+		var rig: Node3D = PirateBody.make("guard")
 		holder.add_child(rig)
 		var lantern := rig.find_child("HandLantern", true, false) as Node3D
 		if lantern:
 			lantern.visible = false
-		for mi in rig.find_children("*", "MeshInstance3D", true, false):
-			var m := mi as MeshInstance3D
-			if m.name.contains("Torso") or m.name.contains("Body") or m.name.contains("Coat"):
-				m.material_override = blue_coat
 		var arm_r := rig.find_child("ArmR", true, false) as Node3D
 		if arm_r and main._combat_ground:
 			var wprop: Node3D = main._combat_ground._build_rifle_mesh(0.9) if i == 1 else main._combat_ground._build_cutlass_mesh(0.95)
