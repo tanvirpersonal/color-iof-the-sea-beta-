@@ -408,7 +408,7 @@ def skin_character_meshes(arm_obj, bone_segments):
     trouser_v = {vi for p in ob_out.data.polygons if p.material_index == 4 for vi in p.vertices}
     def w_outfit(v):
         co = v.co
-        if v.index in trouser_v:
+        if v.index in trouser_v and co.z < 1.05:
             bl = ["pelvis", "L_thigh", "R_thigh"] if co.z > 0.87 else (["pelvis", "L_thigh", "L_shin"] if co.x >= 0 else ["pelvis", "R_thigh", "R_shin"])
             return falloff(co, bl, sigma=0.068, power=3.2)
         # Check if vertex belongs to relaxed A-pose sleeve (closer to upper_arm/forearm than torso/coat-skirt!)

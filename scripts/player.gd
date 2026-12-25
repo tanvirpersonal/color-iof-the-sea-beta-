@@ -241,11 +241,14 @@ func _sanitize_gl_compat_materials(root_node: Node) -> void:
 			if mat == null:
 				mat = mi.mesh.surface_get_material(s)
 			if mat is StandardMaterial3D and (mat as StandardMaterial3D).normal_enabled:
-				if not _sanitized_mats.has(mat):
-					var dup := mat.duplicate() as StandardMaterial3D
-					dup.normal_enabled = false
-					_sanitized_mats[mat] = dup
-				mi.set_surface_override_material(s, _sanitized_mats[mat])
+				var arr := mi.mesh.surface_get_arrays(s)
+				var has_tan := arr.size() > Mesh.ARRAY_TANGENT and arr[Mesh.ARRAY_TANGENT] != null and (arr[Mesh.ARRAY_TANGENT] as PackedFloat32Array).size() > 0
+				if not has_tan:
+					if not _sanitized_mats.has(mat):
+						var dup := mat.duplicate() as StandardMaterial3D
+						dup.normal_enabled = false
+						_sanitized_mats[mat] = dup
+					mi.set_surface_override_material(s, _sanitized_mats[mat])
 
 func _init_lantern_light() -> void:
 	_lantern_light = OmniLight3D.new()
