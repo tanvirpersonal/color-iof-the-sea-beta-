@@ -1,6 +1,6 @@
 # PLAN — Color of the Sea improvements
 
-**Progress: 70 of 70 done (100%)**
+**Progress: 71 of 71 done (100%)**
 
 | # | Task | File | Status |
 |---|---|---|---|
@@ -55,3 +55,4 @@
 | 68 | Strategic Kingdom Builder camera & grid UX: elevated island overview, visible 2m placement grid, clearer nautical build panels, keyboard confirm/rotate/cancel shortcuts | scripts/build_ui.gd, scripts/kingdom.gd | Done (static review; runtime test pending) |
 | 69 | Creative build mode on any island | scripts/prop_kit.gd | Done |
 | 70 | Creative build mode on any island | scripts/builder.gd | Done |
+| 71 | Creative build mode on any island | scripts/kingdom.gd | Done |
