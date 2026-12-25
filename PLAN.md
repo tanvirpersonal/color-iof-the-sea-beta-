@@ -1,6 +1,6 @@
 # PLAN — Color of the Sea improvements
 
-**Progress: 79 of 79 done (100%)**
+**Progress: 80 of 80 done (100%)**
 
 | # | Task | File | Status |
 |---|---|---|---|
@@ -64,3 +64,4 @@
 | 77 | Video splash, main menu and loading screen | scripts/title_screen.gd | Done |
 | 78 | Draw walls with a finger, turn the build view by touch | scripts/builder.gd | Done |
 | 79 | Draw walls with a finger, turn the build view by touch | scripts/kingdom.gd | Done |
+| 80 | Draw walls with a finger, turn the build view by touch | scripts/main.gd | Done |
