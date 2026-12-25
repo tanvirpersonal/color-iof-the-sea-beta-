@@ -1,19 +1,30 @@
 extends Node
-# Instant-open Animated Maritime Title & Background Async Loading Screen!
-# Renders Frame 1 immediately (<30ms) with a 60 FPS procedural Caribbean dawn ocean, rocking 3-masted galleon
-# silhouette, rotating brass compass rose, and Play / New Voyage / Graphics menu — while pre-loading 3D models
-# on worker threads, time-slicing IslandKit, building nearby real-scale islands, and pre-warming OpenGL shaders
-# behind the curtain so pressing PLAY enters a 100% ready, zero-freeze world!
+# Splash, main menu and loading screen over a looping island video.
+# The world is loaded in small steps behind these screens, so PLAY starts smoothly.
 
 const SAVE_PATH := "user://save.json"
 const SHIP_NAMES := {"brig": "Brigantine", "sloop": "Sloop", "galleon": "Galleon"}
+const FONT := preload("res://assets/10_title/title_font.ttf")
+const VIDEO := preload("res://assets/10_title/island_bay.ogv")
+const TIPS := [
+	"Step ashore on any island and press BUILD to raise your own base!",
+	"Drag the screen to aim, then press FIRE.",
+	"Sail south for autumn islands, north for snow.",
+	"The wind is behind you? You will sail faster.",
+	"Drop the anchor before you row ashore."]
+
+enum { SPLASH, MENU, LOADING }
 
 var _layer := CanvasLayer.new()
 var _canvas := Control.new()
+var _video := VideoStreamPlayer.new()
+var _art := Control.new()  # logo, loading bar and tip, drawn over the video
 var _menu_box := VBoxContainer.new()
-var _btn_play := Button.new()
-var _btn_new := Button.new()
-var _btn_gfx := Button.new()
+var _panel := PanelContainer.new()
+var _panel_box := VBoxContainer.new()
+var _screen := SPLASH
+var _load_time := 0.0
+var _tip := ""
 
 var _t := 0.0
 var _frames := 0
@@ -46,15 +57,26 @@ var _prev_master_mute := false
 func _ready() -> void:
 	_layer.layer = 25
 	add_child(_layer)
-
 	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_canvas.mouse_filter = Control.MOUSE_FILTER_STOP
-	_canvas.draw.connect(_draw_backdrop)
+	_canvas.clip_contents = true
+	_canvas.gui_input.connect(_on_touch)
 	_layer.add_child(_canvas)
-
+	_video.stream = VIDEO
+	_video.loop = true
+	_video.expand = true
+	_video.volume_db = -80.0
+	_video.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_canvas.add_child(_video)
+	_video.play()
+	_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_art.draw.connect(_draw_art)
+	_canvas.add_child(_art)
 	_quality_lvl = Quality.load_level()
 	_inspect_save()
-	_build_menu_ui()
+	_tip = TIPS[randi() % TIPS.size()]
+	_build_menu()
 
 func _inspect_save() -> void:
 	_has_save = FileAccess.file_exists(SAVE_PATH)
@@ -72,139 +94,179 @@ func _inspect_save() -> void:
 		_saved_ship_model = String(d.get("ship_model", "galleon_16c"))
 		_save_summary = "%d Gold  ·  %s  ·  %d Islands Charted" % [gold, s_label, charted]
 
-func _make_btn_style(bg: Color, border: Color, border_w := 2) -> StyleBoxFlat:
-	var b := StyleBoxFlat.new()
-	b.bg_color = bg
-	b.border_color = border
-	b.set_border_width_all(border_w)
-	b.set_corner_radius_all(11)
-	b.content_margin_left = 22
-	b.content_margin_right = 22
-	b.content_margin_top = 12
-	b.content_margin_bottom = 12
+# ---------------- SCREENS ----------------
+
+func _wood(text: String, action: Callable, hero := false) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(300, 72 if hero else 56)
+	b.add_theme_font_override("font", FONT)
+	b.add_theme_font_size_override("font_size", 36 if hero else 24)
+	b.add_theme_color_override("font_color", Color(0.24, 0.12, 0.02) if hero else Color(1.0, 0.95, 0.85))
+	b.add_theme_color_override("font_hover_color", Color(0.24, 0.12, 0.02) if hero else Color.WHITE)
+	b.add_theme_color_override("font_pressed_color", Color(0.24, 0.12, 0.02) if hero else Color.WHITE)
+	var base := Color(1.0, 0.70, 0.10) if hero else Color(0.34, 0.18, 0.08)
+	for state in ["normal", "hover", "pressed", "focus"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = base.lightened(0.12) if state != "normal" else base
+		box.border_color = Color(1.0, 0.86, 0.45) if hero else Color(0.16, 0.08, 0.03)
+		box.set_border_width_all(4)
+		box.border_width_bottom = 8
+		box.set_corner_radius_all(14)
+		box.shadow_color = Color(0, 0, 0, 0.35)
+		box.shadow_size = 6
+		b.add_theme_stylebox_override(state, box)
+	b.pressed.connect(action)
 	return b
 
-func _style_button(btn: Button, hero: bool) -> void:
-	var gold := Color(0.92, 0.75, 0.38, 0.96)
-	var bg := Color(0.16, 0.10, 0.05, 0.92) if hero else Color(0.08, 0.10, 0.15, 0.86)
-	var hov := Color(0.28, 0.18, 0.08, 0.97) if hero else Color(0.14, 0.18, 0.25, 0.94)
-	var prs := Color(0.36, 0.24, 0.10, 1.0)
-	var dis := Color(0.10, 0.09, 0.08, 0.76)
-	btn.add_theme_stylebox_override("normal", _make_btn_style(bg, gold if hero else Color(gold, 0.55), 3 if hero else 2))
-	btn.add_theme_stylebox_override("hover", _make_btn_style(hov, Color(1.0, 0.86, 0.48), 3 if hero else 2))
-	btn.add_theme_stylebox_override("pressed", _make_btn_style(prs, Color(1.0, 0.90, 0.55), 3))
-	btn.add_theme_stylebox_override("focus", _make_btn_style(hov, Color(1.0, 0.86, 0.48), 3 if hero else 2))
-	btn.add_theme_stylebox_override("disabled", _make_btn_style(dis, Color(gold, 0.45), 2))
-	btn.add_theme_font_size_override("font_size", 22 if hero else 17)
-	btn.add_theme_color_override("font_color", Color(1.0, 0.95, 0.82) if hero else Color(0.90, 0.88, 0.82))
-	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.88))
-	btn.add_theme_color_override("font_disabled_color", Color(0.98, 0.88, 0.62))
-	btn.custom_minimum_size = Vector2(360, 56 if hero else 44)
-
-func _build_menu_ui() -> void:
-	_menu_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+func _build_menu() -> void:
+	_menu_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_menu_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_menu_box.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_menu_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	_menu_box.add_theme_constant_override("separation", 12)
-	_menu_box.offset_left = -190
-	_menu_box.offset_right = 190
-	_menu_box.offset_top = 18
-	_menu_box.offset_bottom = 220
+	_menu_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_menu_box.offset_left = -150
+	_menu_box.offset_right = 150
+	_menu_box.offset_top = -40
+	_menu_box.offset_bottom = -26
+	_menu_box.add_theme_constant_override("separation", 10)
+	_menu_box.add_child(_wood("▶  PLAY", _on_play_pressed, true))
+	_menu_box.add_child(_wood("Settings", _open_settings))
+	_menu_box.add_child(_wood("Credits", _open_credits))
+	if not OS.has_feature("web") and not OS.has_feature("ios"):
+		_menu_box.add_child(_wood("Quit", func(): get_tree().quit()))
+	_menu_box.visible = false
 	_canvas.add_child(_menu_box)
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color(0.07, 0.12, 0.2, 0.96)
+	back.border_color = Color(1.0, 0.8, 0.35)
+	back.set_border_width_all(3)
+	back.set_corner_radius_all(18)
+	back.set_content_margin_all(28)
+	_panel.add_theme_stylebox_override("panel", back)
+	_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_panel_box.add_theme_constant_override("separation", 14)
+	_panel.add_child(_panel_box)
+	_panel.visible = false
+	_canvas.add_child(_panel)
 
-	_style_button(_btn_play, true)
-	_btn_play.pressed.connect(_on_play_pressed)
-	_menu_box.add_child(_btn_play)
+func _show_panel(heading: String, lines: Array, buttons: Array) -> void:
+	for child in _panel_box.get_children():
+		_panel_box.remove_child(child)
+		child.queue_free()
+	for text in [heading] + lines:
+		var label := Label.new()
+		label.text = text
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.add_theme_font_override("font", FONT)
+		label.add_theme_font_size_override("font_size", 32 if text == heading else 20)
+		_panel_box.add_child(label)
+	for b in buttons + [_wood("Back", _close_panel)]:
+		_panel_box.add_child(b)
+	_panel.visible = true
+	_menu_box.visible = false
 
-	_style_button(_btn_new, false)
-	_btn_new.pressed.connect(_on_new_voyage_pressed)
-	_menu_box.add_child(_btn_new)
+func _close_panel() -> void:
+	_confirm_erase = false
+	_panel.visible = false
+	_menu_box.visible = true
 
-	_style_button(_btn_gfx, false)
-	_btn_gfx.pressed.connect(_on_gfx_pressed)
-	_menu_box.add_child(_btn_gfx)
+func _open_settings() -> void:
+	var buttons := [_wood("Graphics: %s" % String(Quality.NAMES[_quality_lvl]), _on_gfx_pressed)]
+	if _has_save:
+		buttons.append(_wood("Tap again to erase!" if _confirm_erase else "New Voyage", _on_new_voyage_pressed))
+	_show_panel("Settings", [_save_summary] if _save_summary != "" else [], buttons)
 
-	_refresh_buttons()
+func _open_credits() -> void:
+	_show_panel("Credits", ["Color of the Sea", "A game by tanvir Rahman", "Made with Godot Engine"], [])
 
+func _show_menu() -> void:
+	_screen = MENU
+	_menu_box.visible = true
+
+# The loader calls this when its state changes; the bar is redrawn every frame anyway
 func _refresh_buttons() -> void:
-	if _play_requested and not _load_done:
-		_btn_play.text = "SETTING SAIL...  %d%%" % roundi(_display_prog * 100.0)
-		_btn_play.disabled = true
-	else:
-		_btn_play.disabled = false
-		_btn_play.text = ("▶   CONTINUE VOYAGE" if _has_save else "▶   PLAY  ·  SET SAIL")
-	_btn_new.visible = _has_save and not _play_requested
-	_btn_new.text = "CONFIRM ERASE & START NEW?" if _confirm_erase else "NEW VOYAGE"
-	_btn_gfx.visible = not _play_requested
-	_btn_gfx.text = "GRAPHICS:  %s" % String(Quality.NAMES[_quality_lvl]).to_upper()
+	pass
 
 func _on_play_pressed() -> void:
-	if _fading_out:
+	if _fading_out or _screen == LOADING:
 		return
-	_confirm_erase = false
+	_screen = LOADING
+	_load_time = 0.0
 	_play_requested = true
-	_refresh_buttons()
-	if _load_done:
-		_begin_launch_fade()
+	_menu_box.visible = false
+	_panel.visible = false
 
 func _on_new_voyage_pressed() -> void:
 	if not _confirm_erase:
 		_confirm_erase = true
-		_refresh_buttons()
+		_open_settings()
 		return
 	_confirm_erase = false
 	if FileAccess.file_exists(SAVE_PATH):
 		DirAccess.remove_absolute(SAVE_PATH)
 	_inspect_save()
-	# If background world was already instantiated with old save data, rebuild cleanly in background
+	# If the world was already built from the old save, build it again
 	if is_instance_valid(_main_node):
 		_main_node.free()
 		_main_node = null
 		_load_done = false
 		_stage = 2
 		_progress = 0.40
-	_play_requested = true
-	_refresh_buttons()
+	_on_play_pressed()
 
 func _on_gfx_pressed() -> void:
-	_confirm_erase = false
 	_quality_lvl = (_quality_lvl + 1) % Quality.NAMES.size()
 	Quality.save_level(_quality_lvl, true)
 	if is_instance_valid(_main_node):
 		_main_node.set_quality(_quality_lvl)
-	_refresh_buttons()
+	_open_settings()
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	if not event.is_pressed() or event.is_echo() or _fading_out:
+func _on_touch(event: InputEvent) -> void:
+	if _screen == SPLASH and _t > 0.4 and (event is InputEventMouseButton or event is InputEventScreenTouch) and event.pressed:
+		_show_menu()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _fading_out or not (event is InputEventKey or event is InputEventJoypadButton) or not event.is_pressed() or event.is_echo():
 		return
-	var k: int = event.physical_keycode
-	if k == KEY_ENTER or k == KEY_KP_ENTER or k == KEY_SPACE:
-		_on_play_pressed()
-	elif k == KEY_ESCAPE and _confirm_erase:
-		_confirm_erase = false
-		_refresh_buttons()
+	if _screen == SPLASH:
+		_show_menu()
+	elif _screen == MENU:
+		if event is InputEventKey and event.physical_keycode == KEY_ESCAPE:
+			_close_panel()
+		elif event is InputEventKey and event.physical_keycode in [KEY_ENTER, KEY_SPACE] and not _panel.visible:
+			_on_play_pressed()
+
+# How full the bar looks: never faster than a short, smooth sweep
+func _shown() -> float:
+	return minf(_display_prog, _load_time / 1.8)
 
 func _process(delta: float) -> void:
 	_t += delta
 	_frames += 1
 	_display_prog = move_toward(_display_prog, _progress, maxf(delta * 1.45, (_progress - _display_prog) * minf(delta * 8.0, 1.0)))
-	if _play_requested and not _load_done:
-		_btn_play.text = "SETTING SAIL...  %d%%" % roundi(_display_prog * 100.0)
+	# Fill the screen with the video without stretching it
+	var size_: Vector2 = _canvas.size
+	var cover := maxf(size_.x / 1280.0, size_.y / 720.0)
+	_video.size = Vector2(1280, 720) * cover
+	_video.position = (size_ - _video.size) * 0.5
 
+	if _screen == SPLASH and _t > 3.0:
+		_show_menu()
+	if _screen == LOADING:
+		_load_time += delta
 	if not _load_done:
 		_step_background_loader()
-	elif _play_requested and not _fading_out:
+	elif _play_requested and not _fading_out and _shown() >= 0.999:
 		_begin_launch_fade()
 
 	if _fading_out:
 		_fade_alpha = move_toward(_fade_alpha, 0.0, delta * 2.4)
-		_canvas.modulate = Color(1.0, 1.0, 1.0, _fade_alpha)
+		_canvas.modulate = Color(1, 1, 1, _fade_alpha)
 		if _fade_alpha <= 0.01:
 			_finish_handoff()
 			return
-
-	_canvas.queue_redraw()
+	_art.queue_redraw()
 
 # ---------------- MULTI-STAGE NON-BLOCKING BACKGROUND WORLD LOADER ----------------
 
@@ -346,176 +408,73 @@ func _exit_tree() -> void:
 	if is_instance_valid(_main_node) and get_tree().current_scene != _main_node:
 		_main_node.queue_free()
 
-# ---------------- PROCEDURAL ANIMATED CARIBBEAN DAWN & GALLEON ARTWORK ----------------
+# ---------------- ART ----------------
 
-func _draw_backdrop() -> void:
-	var sz := _canvas.size
-	if sz.x <= 1.0 or sz.y <= 1.0:
-		return
-	var w := sz.x
-	var h := sz.y
-	var horizon_y := h * 0.62
+func _text(text: String, at: Vector2, px: int, col: Color, outline := 8, centre := true) -> void:
+	var width := FONT.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	var p := at - Vector2(width * 0.5 if centre else 0.0, 0)
+	_art.draw_string_outline(FONT, p + Vector2(0, 3), text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, outline, Color(0.12, 0.07, 0.04, 0.9))
+	_art.draw_string(FONT, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
 
-	# 1. Multi-stop twilight-to-golden-dawn Caribbean sky gradient
-	var sky_stops := [
-		[0.0, Color(0.03, 0.06, 0.14)],
-		[0.36, Color(0.08, 0.16, 0.30)],
-		[0.54, Color(0.26, 0.24, 0.34)],
-		[0.62, Color(0.84, 0.52, 0.26)],
-	]
-	for i in sky_stops.size() - 1:
-		var y0 := h * float(sky_stops[i][0])
-		var y1 := h * float(sky_stops[i + 1][0])
-		var c0: Color = sky_stops[i][1]
-		var c1: Color = sky_stops[i + 1][1]
-		_canvas.draw_polygon(
-			PackedVector2Array([Vector2(0, y0), Vector2(w, y0), Vector2(w, y1 + 1.0), Vector2(0, y1 + 1.0)]),
-			PackedColorArray([c0, c0, c1, c1])
-		)
-
-	# 2. Twinkling maritime stars in the upper twilight sky
-	for i in 42:
-		var sx := fposmod(sin(float(i) * 12.9898) * 43758.54, 1.0) * w
-		var sy := fposmod(sin(float(i) * 78.233) * 19341.71, 1.0) * (horizon_y * 0.68)
-		var tw := 0.35 + 0.65 * (0.5 + 0.5 * sin(_t * (1.4 + float(i % 5) * 0.45) + float(i)))
-		_canvas.draw_circle(Vector2(sx, sy), 1.1 + float(i % 2) * 0.6, Color(1.0, 0.96, 0.86, tw * 0.72))
-
-	# 3. Rising golden sun / dawn halo near the horizon
-	var sun_p := Vector2(w * 0.74, horizon_y - h * 0.045)
-	for r_i in [[145.0, 0.07], [92.0, 0.13], [52.0, 0.25], [26.0, 0.88]]:
-		_canvas.draw_circle(sun_p, float(r_i[0]), Color(1.0, 0.76, 0.36, float(r_i[1])))
-
-	# 4. Distant misty volcanic island silhouettes along the horizon
-	var left_isl := PackedVector2Array([
-		Vector2(-20, horizon_y + 2),
-		Vector2(w * 0.06, horizon_y - h * 0.045),
-		Vector2(w * 0.12, horizon_y - h * 0.075),
-		Vector2(w * 0.18, horizon_y - h * 0.032),
-		Vector2(w * 0.26, horizon_y + 2),
-	])
-	_canvas.draw_colored_polygon(left_isl, Color(0.16, 0.20, 0.28, 0.78))
-	var right_isl := PackedVector2Array([
-		Vector2(w * 0.80, horizon_y + 2),
-		Vector2(w * 0.87, horizon_y - h * 0.038),
-		Vector2(w * 0.93, horizon_y - h * 0.062),
-		Vector2(w + 20, horizon_y - h * 0.018),
-		Vector2(w + 20, horizon_y + 2),
-	])
-	_canvas.draw_colored_polygon(right_isl, Color(0.18, 0.21, 0.29, 0.72))
-
-	# 5. Deep ocean gradient + animated rolling wave swells + golden sun glitter path
-	var sea_top := Color(0.08, 0.26, 0.34)
-	var sea_bot := Color(0.02, 0.07, 0.12)
-	_canvas.draw_polygon(
-		PackedVector2Array([Vector2(0, horizon_y), Vector2(w, horizon_y), Vector2(w, h), Vector2(0, h)]),
-		PackedColorArray([sea_top, sea_top, sea_bot, sea_bot])
-	)
-	for row in 22:
-		var u := float(row) / 21.0
-		var wy := lerpf(horizon_y + 4.0, h - 12.0, u * u)
-		var glint_w := lerpf(24.0, 140.0, u) + sin(_t * 2.2 + float(row) * 0.9) * 16.0
-		var gx := sun_p.x + sin(_t * 1.6 + float(row) * 1.3) * (18.0 + u * 35.0)
-		_canvas.draw_line(Vector2(gx - glint_w * 0.5, wy), Vector2(gx + glint_w * 0.5, wy),
-			Color(1.0, 0.80, 0.42, lerpf(0.38, 0.08, u)), lerpf(1.5, 3.2, u))
-		# Subtle dark-teal wave crests across full sea width
-		var wx0 := fposmod(float(row) * 197.0 + _t * (14.0 + u * 26.0), w) - 120.0
-		_canvas.draw_line(Vector2(wx0, wy), Vector2(wx0 + 110.0 + u * 140.0, wy),
-			Color(0.22, 0.52, 0.60, 0.16 * (1.0 - u * 0.5)), 1.6)
-
-	# 6. Rocking 3-Masted 16th-Century Galleon Silhouette on the Left-Horizon Bay!
-	_draw_galleon_silhouette(Vector2(w * 0.23, horizon_y + h * 0.025), minf(w, h) / 720.0)
-
-	# 7. Ornate Rotating Brass Compass Rose + Title Typography
-	var gold := Color(0.95, 0.78, 0.40)
-	var crest := Vector2(w * 0.5, h * 0.14)
-	_canvas.draw_circle(crest, 28.0, Color(0.05, 0.07, 0.11, 0.72))
-	_canvas.draw_arc(crest, 28.0, 0.0, TAU, 48, Color(gold, 0.85), 2.2, true)
+func _wheel(at: Vector2, r: float, turn: float) -> void:
+	var gold := Color(0.93, 0.68, 0.22)
+	var dark := Color(0.28, 0.14, 0.05)
 	for i in 8:
-		var ang := _t * 0.28 + float(i) * PI * 0.25
-		var d := Vector2.from_angle(ang)
-		var len_r := 23.0 if i % 2 == 0 else 14.0
-		var p_col := Color(0.95, 0.32, 0.26) if i == 0 else gold
-		_canvas.draw_colored_polygon(PackedVector2Array([crest + d * len_r, crest + d.orthogonal() * 4.0, crest - d.orthogonal() * 4.0]), p_col)
+		var d := Vector2.from_angle(turn + i * TAU / 8.0)
+		_art.draw_line(at, at + d * r * 1.35, dark, r * 0.26, true)
+		_art.draw_line(at, at + d * r * 1.3, gold, r * 0.15, true)
+	_art.draw_arc(at, r * 0.85, 0, TAU, 40, dark, r * 0.3, true)
+	_art.draw_arc(at, r * 0.85, 0, TAU, 40, gold, r * 0.18, true)
+	_art.draw_circle(at, r * 0.28, dark)
+	_art.draw_circle(at, r * 0.16, gold)
 
-	_draw_centered_text("COLOR OF THE SEA", Vector2(w * 0.5, h * 0.265), 44, Color(1.0, 0.94, 0.76))
-	_canvas.draw_line(Vector2(w * 0.5 - 175.0, h * 0.29), Vector2(w * 0.5 + 175.0, h * 0.29), Color(gold, 0.55), 1.6)
-	_draw_centered_text("PIRATE EXPEDITION  ·  NAVAL WARFARE  ·  TROPICAL ARCHIPELAGO", Vector2(w * 0.5, h * 0.325), 14, Color(0.88, 0.84, 0.72, 0.92))
-	if _save_summary != "":
-		_draw_centered_text("Saved Voyage:  " + _save_summary, Vector2(w * 0.5, h * 0.365), 14, Color(0.98, 0.84, 0.48, 0.95))
+func _logo(mid: Vector2, k: float) -> void:
+	_wheel(mid + Vector2(0, -92) * k, 46.0 * k, sin(_t * 0.6) * 0.15)
+	var board := StyleBoxFlat.new()
+	board.bg_color = Color(0.36, 0.19, 0.08)
+	board.border_color = Color(0.17, 0.08, 0.03)
+	board.set_border_width_all(int(6 * k))
+	board.set_corner_radius_all(int(22 * k))
+	_art.draw_style_box(board, Rect2(mid + Vector2(-175, -70) * k, Vector2(350, 172) * k))
+	_text("COLOR", mid + Vector2(0, 0) * k, int(78 * k), Color.WHITE, int(16 * k))
+	_text("OF THE", mid + Vector2(0, 38) * k, int(36 * k), Color.WHITE, int(10 * k))
+	# Curling water under the board
+	for row in [[108.0, Color(0.05, 0.42, 0.82), 26.0], [120.0, Color(0.18, 0.66, 0.95), 17.0], [128.0, Color(0.85, 0.96, 1.0), 6.0]]:
+		var wave := PackedVector2Array()
+		for i in 41:
+			var x := -205.0 + i * 10.25
+			wave.append(mid + Vector2(x, row[0] + sin(x * 0.055 + _t * 2.0) * 7.0 - pow(absf(x) / 205.0, 4) * 34.0) * k)
+		_art.draw_polyline(wave, row[1], row[2] * k, true)
+	_text("SEA", mid + Vector2(0, 118) * k, int(104 * k), Color(1.0, 0.76, 0.12), int(18 * k))
 
-	# 8. Bottom Nautical Background Loading Progress Bar & Live Status
-	var bar_w := minf(w * 0.62, 560.0)
-	var bar_h := 12.0
-	var bar_x := w * 0.5 - bar_w * 0.5
-	var bar_y := h - 54.0
-	_draw_centered_text(_status_text, Vector2(w * 0.5, bar_y - 12.0), 14,
-		Color(0.68, 0.98, 0.72) if _load_done else Color(0.94, 0.90, 0.80))
-
-	var track := StyleBoxFlat.new()
-	track.bg_color = Color(0.04, 0.06, 0.09, 0.82)
-	track.border_color = Color(gold, 0.55)
-	track.set_border_width_all(1)
-	track.set_corner_radius_all(6)
-	_canvas.draw_style_box(track, Rect2(bar_x, bar_y, bar_w, bar_h))
-
-	var fill_w := maxf((bar_w - 4.0) * clampf(_display_prog, 0.0, 1.0), 6.0)
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color(0.46, 0.88, 0.52, 0.95) if _load_done else Color(0.94, 0.74, 0.30, 0.95)
-	fill.set_corner_radius_all(5)
-	_canvas.draw_style_box(fill, Rect2(bar_x + 2.0, bar_y + 2.0, fill_w, bar_h - 4.0))
-
-func _draw_galleon_silhouette(origin: Vector2, sc: float) -> void:
-	var rock := sin(_t * 1.25) * 0.042
-	var bob := sin(_t * 1.7) * 3.5 * sc
-	var c := origin + Vector2(0.0, bob)
-	var dark_hull := Color(0.06, 0.06, 0.09, 0.96)
-	var sail_lit := Color(0.16, 0.17, 0.22, 0.94)
-	var xf := func(pt: Vector2) -> Vector2:
-		return c + (pt * sc * 1.15).rotated(rock)
-
-	# Hull + high 16th-century stern castle + bowsprit
-	var hull := PackedVector2Array([
-		xf.call(Vector2(-68, -6)), xf.call(Vector2(-52, -26)), xf.call(Vector2(-32, -24)),
-		xf.call(Vector2(-24, -12)), xf.call(Vector2(34, -12)), xf.call(Vector2(54, -20)),
-		xf.call(Vector2(66, -15)), xf.call(Vector2(48, 4)), xf.call(Vector2(-54, 4)),
-	])
-	_canvas.draw_colored_polygon(hull, dark_hull)
-	_canvas.draw_line(xf.call(Vector2(52, -16)), xf.call(Vector2(88, -28)), dark_hull, 2.6 * sc)
-
-	# 3 Masts, square billowed sails & fluttering pennants
-	for m in [[-30.0, 62.0, 22.0], [2.0, 82.0, 28.0], [34.0, 68.0, 24.0]]:
-		var mx := float(m[0])
-		var mh := float(m[1])
-		var sw := float(m[2])
-		_canvas.draw_line(xf.call(Vector2(mx, -10)), xf.call(Vector2(mx, -mh)), dark_hull, 2.4 * sc)
-		var belly := 4.0 + sin(_t * 2.1 + mx) * 1.5
-		var lower := PackedVector2Array([
-			xf.call(Vector2(mx - sw * 0.5, -mh * 0.55)),
-			xf.call(Vector2(mx + sw * 0.5, -mh * 0.55)),
-			xf.call(Vector2(mx + sw * 0.56 + belly, -mh * 0.24)),
-			xf.call(Vector2(mx - sw * 0.42 + belly * 0.5, -mh * 0.24)),
-		])
-		_canvas.draw_colored_polygon(lower, sail_lit)
-		var upper := PackedVector2Array([
-			xf.call(Vector2(mx - sw * 0.36, -mh * 0.88)),
-			xf.call(Vector2(mx + sw * 0.36, -mh * 0.88)),
-			xf.call(Vector2(mx + sw * 0.42 + belly * 0.7, -mh * 0.60)),
-			xf.call(Vector2(mx - sw * 0.30 + belly * 0.4, -mh * 0.60)),
-		])
-		_canvas.draw_colored_polygon(upper, sail_lit)
-		# Masthead pennant
-		var flag_tip := Vector2(mx - 12.0, -mh + sin(_t * 5.0 + mx) * 2.5)
-		_canvas.draw_line(xf.call(Vector2(mx, -mh)), xf.call(flag_tip), Color(0.78, 0.20, 0.16), 1.8 * sc)
-
-	# Warm glowing stern & cabin lanterns
-	for lp in [Vector2(-60, -24), Vector2(-46, -17), Vector2(-38, -17)]:
-		var gl: Vector2 = xf.call(lp)
-		_canvas.draw_circle(gl, 5.0 * sc, Color(1.0, 0.72, 0.28, 0.28))
-		_canvas.draw_circle(gl, 2.0 * sc, Color(1.0, 0.90, 0.55, 0.95))
-
-func _draw_centered_text(txt: String, at: Vector2, px: int, col: Color) -> void:
-	var font := ThemeDB.fallback_font
-	var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-	var p := Vector2(at.x - tw * 0.5, at.y)
-	_canvas.draw_string(font, p + Vector2(0, 2), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(0, 0, 0, 0.68 * col.a))
-	_canvas.draw_string(font, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
+func _draw_art() -> void:
+	var w := _art.size.x
+	var h := _art.size.y
+	var k := minf(w / 1280.0, h / 720.0)
+	if _screen == SPLASH:
+		_logo(Vector2(w * 0.5, h * 0.34), 1.2 * k)
+		var blink := 0.65 + 0.35 * sin(_t * 4.0)
+		_text("—  Press Any Key...  —", Vector2(w * 0.5, h - 56), 30, Color(1, 1, 1, blink))
+	elif _screen == MENU:
+		if not _panel.visible:
+			_logo(Vector2(w * 0.5, 138.0 * k + 8.0), 0.88 * k)
+	else:
+		_art.draw_rect(Rect2(0, h - 190, w, 190), Color(0.02, 0.07, 0.14, 0.45))
+		_wheel(Vector2(78, 78), 30.0, _t * 1.8)
+		_text("Loading...", Vector2(138, 76), 46, Color.WHITE, 10, false)
+		_text("Building your world...", Vector2(140, 112), 22, Color(0.92, 0.96, 1.0), 8, false)
+		var done := clampf(_shown(), 0.0, 1.0)
+		var bar := Rect2(w * 0.16, h - 112, w * 0.66, 28)
+		var track := StyleBoxFlat.new()
+		track.bg_color = Color(0.03, 0.09, 0.19, 0.95)
+		track.border_color = Color(0.5, 0.72, 0.95)
+		track.set_border_width_all(2)
+		track.set_corner_radius_all(14)
+		_art.draw_style_box(track, bar)
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = Color(0.12, 0.72, 0.98)
+		fill.set_corner_radius_all(11)
+		_art.draw_style_box(fill, Rect2(bar.position + Vector2(4, 4), Vector2(maxf((bar.size.x - 8) * done, 22.0), 20)))
+		_wheel(Vector2(bar.position.x - 40, bar.get_center().y), 20.0, done * 12.0)
+		_text("%d%%" % roundi(done * 100.0), Vector2(bar.end.x + 18, bar.end.y - 3), 30, Color.WHITE, 8, false)
+		_text("💡 Tip: " + _tip, Vector2(w * 0.5, h - 42), 22, Color.WHITE)
