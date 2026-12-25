@@ -559,6 +559,8 @@ func _hit_enemy_ship(e: Dictionary, hit_pos: Vector3, prev_pos: Vector3) -> void
 		main._adventure.save()
 
 func _damage_player_ship(amount: float, side_sign: float) -> void:
+	if Game.CREATIVE:
+		return
 	var g: Game = main._adventure.game
 	var pship = main._ship
 	g.data.hp = maxf(float(g.data.hp) - amount, 0.0)
