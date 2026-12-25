@@ -3,6 +3,7 @@ extends RefCounted
 # Player progress: saved to user://save.json (backward compatible with earlier saves)
 
 const PATH := "user://save.json"
+const CREATIVE := true  # everything free and nothing gets hurt; there is no survival mode for now
 const SHIPS := {
 	"brig": {"name": "Brigantine", "price": 0, "speed": 24.0, "turn": 0.6, "hull": 100.0, "roll": 1.0, "size": 1.0},
 	"sloop": {"name": "Sloop (fast, nimble, fragile)", "price": 600, "speed": 30.0, "turn": 0.9, "hull": 70.0, "roll": 1.45, "size": 0.8},
@@ -55,16 +56,29 @@ func level(upgrade: String) -> int:
 	return int(data.upgrades.get(upgrade, 0))
 
 func upgrade_price(upgrade: String) -> int:
-	return 200 * (level(upgrade) + 1)
+	return 0 if CREATIVE else 200 * (level(upgrade) + 1)
 
 func max_hull() -> float:
 	return SHIPS[data.ship].hull + 30.0 * level("hull")
 
 func spend(amount: int) -> bool:
+	if CREATIVE:
+		return true
 	if int(data.gold) < amount:
 		return false
 	data.gold = int(data.gold) - amount
 	return true
+
+# Full access: every ship and colour owned, supplies and health always full
+func refill() -> void:
+	data.gold = 999999
+	data.owned = SHIPS.keys()
+	data.themes_owned = ShipModel.THEMES.keys()
+	data.hp = max_hull()
+	data.player_hp = 100.0
+	data.planks = 99
+	data.bandages = 99
+	data.ammo_rifle = 99
 
 func earn(amount: int) -> void:
 	data.gold = int(data.gold) + amount
