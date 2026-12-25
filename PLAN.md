@@ -1,6 +1,6 @@
 # PLAN — Color of the Sea improvements
 
-**Progress: 72 of 72 done (100%)**
+**Progress: 73 of 73 done (100%)**
 
 | # | Task | File | Status |
 |---|---|---|---|
@@ -57,3 +57,4 @@
 | 70 | Creative build mode on any island | scripts/builder.gd | Done |
 | 71 | Creative build mode on any island | scripts/kingdom.gd | Done |
 | 72 | Creative build mode on any island | scripts/main.gd | Done |
+| 73 | Creative build mode on any island | scripts/touch.gd | Done |
