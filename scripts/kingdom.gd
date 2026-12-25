@@ -7,6 +7,18 @@ const FLAG_SHADER := preload("res://shaders/summit_flag.gdshader")
 const PirateBody := preload("res://scripts/pirate_body.gd")
 const SNAP_GRID := 2.0
 
+const MODEL_PATHS := {
+	"palisade_wall": "res://models/buildings/palisade_wall.glb",
+	"fort_gate": "res://models/buildings/fort_gate.glb",
+	"bastion_tower": "res://models/buildings/bastion_tower.glb",
+	"shore_cannon": "res://models/buildings/shore_cannon.glb",
+	"crew_house": "res://models/buildings/crew_house.glb",
+	"captains_keep": "res://models/buildings/captains_keep.glb",
+	"harbor_dock": "res://models/buildings/harbor_dock.glb",
+	"cargo_vault": "res://models/buildings/cargo_vault.glb",
+	"sovereign_banner": "res://models/buildings/sovereign_banner.glb",
+}
+
 const CATALOG := {
 	"palisade_wall": {
 		"name": "Timber Palisade Wall",
@@ -99,6 +111,8 @@ var _mat_iron := StandardMaterial3D.new()
 var _mat_gold := StandardMaterial3D.new()
 var _mat_glow := StandardMaterial3D.new()
 var _flag_mat := ShaderMaterial.new()
+var _scene_cache := {}
+var _sanitized_mats := {}
 
 func setup(owner_node: Node) -> void:
 	main = owner_node
@@ -440,14 +454,27 @@ func icon(type_id: String) -> Texture2D:
 	var model := _build_structure_mesh(type_id, true, "", Vector3.ZERO, 0.0)
 	view.add_child(model)
 	var box := AABB()
+	var has_box := false
 	for node in model.find_children("*", "MeshInstance3D", true, false):
 		var part := node as MeshInstance3D
-		var local: AABB = part.transform * part.get_aabb()
-		if part.get_parent() != model:
-			local = (part.get_parent() as Node3D).transform * local
-		box = local if box.size == Vector3.ZERO else box.merge(local)
+		if part.mesh == null:
+			continue
+		var xf := part.transform
+		var p := part.get_parent()
+		while p != null and p != model:
+			if p is Node3D:
+				xf = (p as Node3D).transform * xf
+			p = p.get_parent()
+		var local: AABB = xf * part.get_aabb()
+		if not has_box:
+			box = local
+			has_box = true
+		else:
+			box = box.merge(local)
+	if not has_box or box.size == Vector3.ZERO:
+		box = AABB(Vector3(-1.0, 0.0, -1.0), Vector3(2.0, 2.0, 2.0))
 	var floor_cut := maxf(box.position.y, -0.4)  # leave the buried foundation out
-	box.size.y -= floor_cut - box.position.y
+	box.size.y = maxf(box.size.y - (floor_cut - box.position.y), 0.1)
 	box.position.y = floor_cut
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-45, -35, 0)
@@ -461,7 +488,7 @@ func icon(type_id: String) -> Texture2D:
 	view.add_child(world)
 	var cam := Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	cam.size = maxf(maxf(box.size.x, box.size.z), box.size.y) * 1.15
+	cam.size = maxf(maxf(maxf(box.size.x, box.size.z), box.size.y) * 1.15, 0.5)
 	view.add_child(cam)
 	var centre := box.get_center()
 	cam.look_at_from_position(centre + Vector3(1.0, 0.85, 1.35).normalized() * 60.0, centre)
@@ -974,6 +1001,41 @@ func update(delta: float, time: float) -> void:
 					(g.leg_l as Node3D).rotation.x = sw
 					(g.leg_r as Node3D).rotation.x = -sw
 
+# ---------------- BLENDER .GLB MODEL LOADING & COMPATIBILITY ----------------
+
+func _load_building_scene(type_id: String) -> PackedScene:
+	var path := String(MODEL_PATHS.get(type_id, ""))
+	if path == "":
+		return null
+	if not _scene_cache.has(path):
+		if not ResourceLoader.exists(path):
+			return null
+		var packed := load(path) as PackedScene
+		if packed == null:
+			return null
+		_scene_cache[path] = packed
+	return _scene_cache[path]
+
+func _sanitize_gl_compat_materials(root_node: Node) -> void:
+	if root_node is MeshInstance3D:
+		_sanitize_mesh_instance(root_node as MeshInstance3D)
+	for node in root_node.find_children("*", "MeshInstance3D", true, false):
+		_sanitize_mesh_instance(node as MeshInstance3D)
+
+func _sanitize_mesh_instance(mi: MeshInstance3D) -> void:
+	if mi.mesh == null:
+		return
+	for s in mi.mesh.get_surface_count():
+		var mat := mi.get_surface_override_material(s)
+		if mat == null:
+			mat = mi.mesh.surface_get_material(s)
+		if mat is StandardMaterial3D and (mat as StandardMaterial3D).normal_enabled:
+			if not _sanitized_mats.has(mat):
+				var dup := mat.duplicate() as StandardMaterial3D
+				dup.normal_enabled = false
+				_sanitized_mats[mat] = dup
+			mi.set_surface_override_material(s, _sanitized_mats[mat])
+
 # ---------------- DIRECT-GODOT 3D MODULAR ARCHITECTURE MESH BUILDERS ----------------
 
 func _add_part(parent: Node3D, mesh: Mesh, mat: Material, pos := Vector3.ZERO, rot_deg := Vector3.ZERO) -> MeshInstance3D:
@@ -986,6 +1048,16 @@ func _add_part(parent: Node3D, mesh: Mesh, mat: Material, pos := Vector3.ZERO, r
 	return mi
 
 func _build_sovereign_banner() -> Node3D:
+	var scene := _load_building_scene("sovereign_banner")
+	if scene != null:
+		var root_glb := scene.instantiate() as Node3D
+		if root_glb != null:
+			_sanitize_gl_compat_materials(root_glb)
+			var flag_mi := root_glb.find_child("FlagCloth", true, false) as MeshInstance3D
+			if flag_mi != null:
+				flag_mi.material_override = _flag_mat
+			return root_glb
+
 	var root_n := Node3D.new()
 	# Stepped coral-stone plinth + tall gilded flagpole + waving Kingdom standard
 	_add_part(root_n, MeshKit.cylinder(1.15, 1.45, 0.75, 10), _mat_stone, Vector3(0, 0.25, 0))
@@ -1001,6 +1073,29 @@ func _build_sovereign_banner() -> Node3D:
 	return root_n
 
 func _build_structure_mesh(stype: String, is_ghost: bool, _kstr: String, _world_p: Vector3, _rot: float) -> Node3D:
+	var scene := _load_building_scene(stype)
+	if scene != null:
+		var root_glb := scene.instantiate() as Node3D
+		if root_glb != null:
+			_sanitize_gl_compat_materials(root_glb)
+			match stype:
+				"captains_keep":
+					var flag_mi := root_glb.find_child("FlagCloth", true, false) as MeshInstance3D
+					if flag_mi != null:
+						flag_mi.material_override = _flag_mat
+				"fort_gate":
+					if not is_ghost:
+						var door_l := root_glb.find_child("DoorL", true, false) as Node3D
+						var door_r := root_glb.find_child("DoorR", true, false) as Node3D
+						if door_l != null and door_r != null:
+							_active_gates.append({"door_l": door_l, "door_r": door_r, "open": 0.0})
+				"shore_cannon":
+					if not is_ghost:
+						var turret := root_glb.find_child("Turret", true, false) as Node3D
+						if turret != null:
+							_active_batteries.append({"barrel": turret, "reload": 1.2})
+			return root_glb
+
 	var root_n := Node3D.new()
 	match stype:
 		"palisade_wall":

@@ -3,6 +3,8 @@ extends Node3D
 # 1st-Person Viewmodels + 3rd-Person Hand Attachment, Parry/ADS, Bandage Healing, and Hostile Island Raiders!
 
 const PirateBody := preload("res://scripts/pirate_body.gd")
+const CUTLASS_PATH := "res://models/weapons/pirate_cutlass.glb"
+const RIFLE_PATH := "res://models/weapons/flintlock_rifle.glb"
 
 const WEAPON_NONE := 0
 const WEAPON_CUTLASS := 1
@@ -44,6 +46,8 @@ var _flash_mat := StandardMaterial3D.new()
 var _smoke_mat := StandardMaterial3D.new()
 var _blood_mat := StandardMaterial3D.new()
 var _rng := RandomNumberGenerator.new()
+var _scene_cache := {}
+var _sanitized_mats := {}
 
 func setup(owner_node: Node) -> void:
 	main = owner_node
@@ -70,6 +74,8 @@ func setup(owner_node: Node) -> void:
 	main._camera._camera.add_child(_vm_root)
 	_vm_cutlass = _build_cutlass_mesh(1.0)
 	_vm_rifle = _build_rifle_mesh(1.0)
+	_disable_shadows(_vm_cutlass)
+	_disable_shadows(_vm_rifle)
 	_vm_root.add_child(_vm_cutlass)
 	_vm_root.add_child(_vm_rifle)
 
@@ -89,7 +95,51 @@ func setup(owner_node: Node) -> void:
 	var saved_w := int(main._adventure.game.data.get("weapon", 0))
 	equip(clampi(saved_w, 0, 2), true)
 
+func _load_weapon_scene(path: String) -> PackedScene:
+	if not _scene_cache.has(path):
+		if not ResourceLoader.exists(path):
+			return null
+		var packed := load(path) as PackedScene
+		if packed == null:
+			return null
+		_scene_cache[path] = packed
+	return _scene_cache[path]
+
+func _sanitize_gl_compat_materials(root_node: Node) -> void:
+	if root_node is MeshInstance3D:
+		_sanitize_mesh_instance(root_node as MeshInstance3D)
+	for node in root_node.find_children("*", "MeshInstance3D", true, false):
+		_sanitize_mesh_instance(node as MeshInstance3D)
+
+func _sanitize_mesh_instance(mi: MeshInstance3D) -> void:
+	if mi.mesh == null:
+		return
+	for s in mi.mesh.get_surface_count():
+		var mat := mi.get_surface_override_material(s)
+		if mat == null:
+			mat = mi.mesh.surface_get_material(s)
+		if mat is StandardMaterial3D and (mat as StandardMaterial3D).normal_enabled:
+			if not _sanitized_mats.has(mat):
+				var dup := mat.duplicate() as StandardMaterial3D
+				dup.normal_enabled = false
+				_sanitized_mats[mat] = dup
+			mi.set_surface_override_material(s, _sanitized_mats[mat])
+
+func _disable_shadows(node: Node) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for c in node.get_children():
+		_disable_shadows(c)
+
 func _build_cutlass_mesh(sc: float) -> Node3D:
+	var scene := _load_weapon_scene(CUTLASS_PATH)
+	if scene != null:
+		var root_glb := scene.instantiate() as Node3D
+		if root_glb != null:
+			_sanitize_gl_compat_materials(root_glb)
+			root_glb.scale = Vector3.ONE * sc
+			return root_glb
+
 	var root_n := Node3D.new()
 	root_n.scale = Vector3.ONE * sc
 	var steel := StandardMaterial3D.new()
@@ -116,6 +166,14 @@ func _build_cutlass_mesh(sc: float) -> Node3D:
 	return root_n
 
 func _build_rifle_mesh(sc: float) -> Node3D:
+	var scene := _load_weapon_scene(RIFLE_PATH)
+	if scene != null:
+		var root_glb := scene.instantiate() as Node3D
+		if root_glb != null:
+			_sanitize_gl_compat_materials(root_glb)
+			root_glb.scale = Vector3.ONE * sc
+			return root_glb
+
 	var root_n := Node3D.new()
 	root_n.scale = Vector3.ONE * sc
 	var walnut := Color(0.30, 0.16, 0.08)
@@ -281,7 +339,12 @@ func _fire_rifle() -> bool:
 		origin = _player_world_pos() + Vector3(0, 1.42, 0)
 		dir = (target_pt - origin).normalized()
 
-	var muzzle_pos := (_vm_rifle.to_global(Vector3(0, 0.02, -0.82)) if main._camera.first_person else origin + dir * 0.85)
+	var muzzle_pos: Vector3
+	if main._camera.first_person and _vm_rifle != null:
+		var muzzle := _vm_rifle.find_child("Muzzle", true, false) as Node3D
+		muzzle_pos = muzzle.global_position if muzzle != null else _vm_rifle.to_global(Vector3(0, 0.02, -0.82))
+	else:
+		muzzle_pos = origin + dir * 0.85
 	_spawn_gun_smoke(muzzle_pos, dir)
 
 	# Ray-capsule intersection against all living raiders

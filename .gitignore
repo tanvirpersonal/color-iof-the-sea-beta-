@@ -8,6 +8,11 @@ models/*_palm_*.png.import
 models/*_dry_frond_*.png
 models/*_dry_frond_*.png.import
 models/*.glb.import
+models/**/*.glb.import
+models/buildings/*.png
+models/buildings/*.png.import
+models/weapons/*.png
+models/weapons/*.png.import
 
 # Blender backups & local APK builds
 *.blend1
