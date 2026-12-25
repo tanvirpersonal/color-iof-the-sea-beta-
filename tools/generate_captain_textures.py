@@ -75,23 +75,22 @@ def save_gray(arr, name):
 
 def make_navy_wool(size=512):
     n_macro = seamless_fbm(size, 4, 3, seed=101)
-    n_mid = seamless_fbm(size, 4, 10, seed=103)
-    n_micro = seamless_fbm(size, 3, 28, seed=102)
+    n_mid = seamless_fbm(size, 4, 12, seed=103)
+    n_micro = seamless_fbm(size, 3, 30, seed=102)
     y, x = np.mgrid[0:size, 0:size]
-    # Heavy diagonal naval wool twill weave
-    twill = 0.5 + 0.5 * np.sin((x + y) * (math.tau / 4.0)) * (0.65 + 0.35 * np.sin((x - y) * (math.tau / 10.0)))
-    dust = np.clip((n_macro - 0.56) * 2.2, 0.0, 1.0) * 0.075
+    # Crisp tailored midnight-navy diagonal naval twill weave (even rich tone — ZERO cloudy gray blotches!)
+    twill = 0.5 + 0.5 * np.sin((x + y) * (math.tau / 4.0)) * (0.70 + 0.30 * np.sin((x - y) * (math.tau / 10.0)))
 
     base = np.zeros((size, size, 3), dtype=np.float32)
-    base[..., 0] = 0.036 + 0.022 * n_macro + 0.012 * n_mid + 0.008 * twill + dust * 0.72
-    base[..., 1] = 0.048 + 0.026 * n_macro + 0.014 * n_mid + 0.009 * twill + dust * 0.68
-    base[..., 2] = 0.070 + 0.035 * n_macro + 0.018 * n_mid + 0.011 * twill + dust * 0.58
-    rough = np.clip(0.76 + 0.14 * n_macro - 0.05 * twill + 0.07 * n_micro, 0.62, 0.96)
-    height = np.clip(0.35 * twill + 0.35 * n_micro + 0.30 * n_mid, 0.0, 1.0)
+    base[..., 0] = 0.040 + 0.011 * n_macro + 0.007 * n_mid + 0.007 * twill
+    base[..., 1] = 0.052 + 0.014 * n_macro + 0.008 * n_mid + 0.008 * twill
+    base[..., 2] = 0.078 + 0.019 * n_macro + 0.011 * n_mid + 0.010 * twill
+    rough = np.clip(0.78 + 0.09 * n_macro - 0.04 * twill + 0.05 * n_micro, 0.68, 0.94)
+    height = np.clip(0.45 * twill + 0.35 * n_micro + 0.20 * n_mid, 0.0, 1.0)
     save_rgb(base, "T_NavyWool_BaseColor.png")
     save_gray(rough, "T_NavyWool_Roughness.png")
     save_gray(height, "T_NavyWool_Bump.png")
-    save_rgb(height_to_normal(height, 2.2), "T_NavyWool_Normal.png")
+    save_rgb(height_to_normal(height, 1.8), "T_NavyWool_Normal.png")
     return base, rough, height
 
 
@@ -179,44 +178,44 @@ def make_gold_filigree_trim(size=1024):
 
 
 def make_tricorn_felt(size=512):
-    """Rugged matte battered midnight-charcoal leather-felt for Tricorne Hat (zero glossy streaks!)."""
+    """Rugged matte midnight-charcoal leather-felt for Tricorne Hat (clean rich texture, zero blotches)."""
     n1 = seamless_fbm(size, 5, 4, seed=601)
-    n2 = seamless_fbm(size, 4, 18, seed=602)
+    n2 = seamless_fbm(size, 4, 20, seed=602)
     n3 = seamless_fbm(size, 3, 44, seed=603)
-    scuff = np.clip((n1 - 0.48) * 2.1, 0.0, 1.0)
+    scuff = np.clip((n1 - 0.52) * 1.4, 0.0, 1.0)
 
     col = np.zeros((size, size, 3), dtype=np.float32)
-    col[..., 0] = 0.042 + 0.055 * scuff + 0.018 * n2
-    col[..., 1] = 0.046 + 0.052 * scuff + 0.018 * n2
-    col[..., 2] = 0.058 + 0.048 * scuff + 0.020 * n2
-    # Matte distressed felt/suede roughness (0.72..0.94 -> eliminates harsh shiny hat reflections!)
-    rough = np.clip(0.74 + 0.16 * n1 + 0.08 * n3 - 0.06 * scuff, 0.66, 0.96)
-    height = np.clip(0.30 * n1 + 0.40 * n2 + 0.30 * n3, 0.0, 1.0)
+    col[..., 0] = 0.042 + 0.026 * scuff + 0.012 * n2
+    col[..., 1] = 0.046 + 0.026 * scuff + 0.012 * n2
+    col[..., 2] = 0.058 + 0.028 * scuff + 0.014 * n2
+    rough = np.clip(0.76 + 0.12 * n1 + 0.06 * n3 - 0.04 * scuff, 0.70, 0.95)
+    height = np.clip(0.28 * n1 + 0.42 * n2 + 0.30 * n3, 0.0, 1.0)
 
     save_rgb(col, "T_TricornFelt_BaseColor.png")
     save_gray(rough, "T_TricornFelt_Roughness.png")
-    save_rgb(height_to_normal(height, 2.8), "T_TricornFelt_Normal.png")
+    save_rgb(height_to_normal(height, 2.2), "T_TricornFelt_Normal.png")
 
 
 def make_worn_leather(size=512):
     n1 = seamless_fbm(size, 5, 4, seed=301)
-    n2 = seamless_fbm(size, 4, 20, seed=302)
+    n2 = seamless_fbm(size, 4, 22, seed=302)
     n3 = seamless_fbm(size, 3, 48, seed=303)
     y, _ = np.mgrid[0:size, 0:size]
-    creases = 0.5 + 0.5 * np.sin(y * (math.tau / 128.0) + n1 * 5.2)
-    scuff = np.clip((n1 - 0.46) * 2.3, 0.0, 1.0)
+    creases = 0.5 + 0.5 * np.sin(y * (math.tau / 128.0) + n1 * 4.0)
+    scuff = np.clip((n1 - 0.52) * 1.6, 0.0, 1.0)
 
+    # Rich cohesive espresso-chestnut saddle leather (subtle natural patina — zero camo blotches!)
     col = np.zeros((size, size, 3), dtype=np.float32)
-    col[..., 0] = 0.14 + 0.16 * scuff + 0.04 * n2 - 0.025 * (1.0 - creases)
-    col[..., 1] = 0.088 + 0.105 * scuff + 0.026 * n2 - 0.018 * (1.0 - creases)
-    col[..., 2] = 0.058 + 0.065 * scuff + 0.018 * n2 - 0.012 * (1.0 - creases)
-    rough = np.clip(0.46 + 0.26 * scuff + 0.10 * (1.0 - creases) + 0.08 * n3, 0.32, 0.88)
+    col[..., 0] = 0.17 + 0.075 * scuff + 0.025 * n2 - 0.015 * (1.0 - creases)
+    col[..., 1] = 0.105 + 0.048 * scuff + 0.016 * n2 - 0.010 * (1.0 - creases)
+    col[..., 2] = 0.068 + 0.030 * scuff + 0.011 * n2 - 0.007 * (1.0 - creases)
+    rough = np.clip(0.48 + 0.18 * scuff + 0.08 * (1.0 - creases) + 0.06 * n3, 0.36, 0.84)
     height = np.clip(0.24 * creases + 0.44 * n2 + 0.32 * n3, 0.0, 1.0)
 
     save_rgb(col, "T_LeatherWorn_BaseColor.png")
     save_gray(rough, "T_LeatherWorn_Roughness.png")
     save_gray(height, "T_LeatherWorn_Bump.png")
-    save_rgb(height_to_normal(height, 3.0), "T_LeatherWorn_Normal.png")
+    save_rgb(height_to_normal(height, 2.4), "T_LeatherWorn_Normal.png")
 
 
 def make_crimson_cloth(size=512):

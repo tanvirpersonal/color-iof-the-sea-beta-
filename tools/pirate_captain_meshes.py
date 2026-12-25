@@ -289,12 +289,12 @@ def build_head_and_hands(col):
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.verify()
 
-    # A) Muscular Upper Chest, Collarbone, Thick Athletic Neck & Chiseled Masculine Head (Z=1.22m to 1.745m)
+    # A) Muscular Upper Chest (strictly recessed inside linen shirt except center V-neck!), Neck & Chiseled Head
     head_levels = [
         # (z, y_off, rx, ry_front, ry_back, jaw_square)
-        (1.240,  0.004, 0.145, 0.112, 0.106, 0.0),   # Muscular upper chest (visible inside laced V-neck!)
-        (1.335,  0.005, 0.136, 0.106, 0.102, 0.0),   # Clavicle / trapezius shelf
-        (1.402,  0.006, 0.074, 0.068, 0.070, 0.0),   # Strong muscular neck base
+        (1.240,  0.008, 0.095, 0.104, 0.090, 0.0),   # Recessed chest strictly behind open V-neck (ZERO shirt clipping!)
+        (1.335,  0.006, 0.102, 0.103, 0.092, 0.0),   # Collarbone / clavicle shelf inside collar
+        (1.402,  0.006, 0.072, 0.068, 0.068, 0.0),   # Strong muscular neck base
         (1.456,  0.005, 0.064, 0.062, 0.066, 0.0),   # Mid neck (athletic, never thin/stretched!)
         (1.498,  0.003, 0.061, 0.063, 0.066, 0.0),   # Upper neck / under-jaw transition
         (1.518, -0.014, 0.052, 0.090, 0.066, 0.30),  # Strong squared chin bottom
@@ -418,12 +418,19 @@ def build_head_and_hands(col):
                    (ex, ey - 0.0136, ez + 0.0068),
                    (ex + sx * 0.0145, ey - 0.0055, ez + 0.0030)],
                   [0.0014, 0.0021, 0.0014], segs=6, mat_idx=6)
-        # Sculpted lower eyelid rim wrapping cleanly under sclera
-        make_tube(bm,
-                  [(ex - sx * 0.0145, ey - 0.0045, ez - 0.0028),
-                   (ex, ey - 0.0126, ez - 0.0068),
-                   (ex + sx * 0.0145, ey - 0.0040, ez - 0.0024)],
-                  [0.0026, 0.0036, 0.0026], segs=8, mat_idx=0)
+        # Sculpted FULL Lower Eyelid Cup (covers bottom sclera completely -> ZERO white pixel rim below eye!)
+        low_rows = []
+        for z_lid, y_lid in [(ez - 0.0038, ey - 0.0098), (ez - 0.0050, ey - 0.0132), (ez - 0.0088, ey - 0.0118), (ez - 0.0124, ey - 0.0075)]:
+            row = []
+            for k in range(9):
+                u = (k / 8.0) * 2.0 - 1.0
+                dip = (1.0 - u * u) * 0.0022
+                lx = ex + sx * u * 0.0155
+                ly = y_lid + (u * u) * 0.0082
+                lz = z_lid - dip
+                row.append(Vector((lx, ly, lz)))
+            low_rows.append(row)
+        add_loft(bm, low_rows, mat_idx=0, cap_start=False, cap_end=False, closed_ring=False, uv_layer=uv_layer)
         # Rugged tapered furrowed masculine eyebrows
         make_tube(bm,
                   [(sx * 0.010, -0.1055, 1.6468),
@@ -591,24 +598,26 @@ def build_hair_beard_bandana(col):
 
     # B) Lush Windblown Multi-Layered Wavy Shoulder-Length Pirate Hair!
     add_sphere(bm, (0.0, 0.018, 1.664), (0.088, 0.098, 0.088), u_segs=18, v_segs=10, mat_idx=0)
-    # Continuous flowing wavy back/side hair under-cloak (zero gaps in Back/Side views!)
+    # Continuous solid-backed wavy back/side hair under-cloak (ZERO bright gaps peeking through back hair!)
     h_cloak_rings = []
     for k, (z, rad_s, y_push, flare) in enumerate([
-        (1.665, 1.00, 0.006, 0.000),
-        (1.612, 1.09, 0.014, 0.008),
-        (1.556, 1.18, 0.022, 0.018),
-        (1.500, 1.26, 0.020, 0.028),
-        (1.448, 1.20, 0.012, 0.020),
+        (1.672, 1.00, 0.006, 0.000),
+        (1.618, 1.10, 0.015, 0.010),
+        (1.560, 1.20, 0.024, 0.022),
+        (1.502, 1.28, 0.024, 0.032),
+        (1.448, 1.22, 0.016, 0.024),
     ]):
         ring = []
         for s in range(25):
             ang = math.radians(-120 + s * (240.0 / 24.0))
-            wave = 0.009 * math.sin(s * 2.1 + k * 1.6)
-            x = math.sin(ang) * (0.084 * rad_s + flare + wave)
-            y = 0.010 + math.cos(ang) * (0.096 * rad_s + y_push + wave)
+            wave = 0.007 * math.sin(s * 2.1 + k * 1.6)
+            x = math.sin(ang) * (0.086 * rad_s + flare + wave)
+            y = 0.012 + math.cos(ang) * (0.098 * rad_s + y_push + wave)
             ring.append(Vector((x, y, z)))
         h_cloak_rings.append(ring)
-    add_loft(bm, h_cloak_rings, mat_idx=0, cap_start=False, cap_end=False, closed_ring=False, uv_layer=uv_layer, u_tile=3.0, v_tile=1.5)
+    # Double-sided cloak thickness so back-face culling never opens holes between hair locks!
+    h_cloak_in = [[Vector((p.x * 0.90, p.y - 0.010, p.z)) for p in r] for r in reversed(h_cloak_rings)]
+    add_loft(bm, h_cloak_rings + h_cloak_in, mat_idx=0, cap_start=False, cap_end=False, closed_ring=False, uv_layer=uv_layer, u_tile=3.0, v_tile=1.5)
 
     # 24 Dynamic Layered S-Curved Hair Locks (varied widths, windblown curled ends framing temples, neck & back!)
     for i in range(24):
@@ -713,28 +722,21 @@ def build_tricorn_hat(col):
     g_rings.append(g_rings[0])
     add_loft(bm, g_rings, mat_idx=1, cap_start=False, cap_end=False, uv_layer=uv_layer, u_tile=16.0, v_tile=1.0)
 
-    # Ornate Antique Brass Hat Cockade Clasp & Button on Left Upturned Brim (+X, -Y)
-    clasp_p = tilt @ Vector((0.125, -0.048, 1.742))
-    add_sphere(bm, clasp_p, (0.016, 0.008, 0.016), u_segs=12, v_segs=8, mat_idx=1, rot_deg=(0, 15, 22))
-    add_torus(bm, clasp_p + Vector((0.002, -0.004, 0.0)), 0.015, 0.0032, rot_deg=(80, 0, -25), maj_segs=14, min_segs=6, mat_idx=1)
+    # Flush Antique Brass Hat Cockade Pin nested neatly onto the outer upturned left brim (NOT a floating ball!)
+    clasp_p = tilt @ Vector((0.150, -0.056, 1.726))
+    add_sphere(bm, clasp_p, (0.005, 0.011, 0.011), u_segs=10, v_segs=6, mat_idx=1, rot_deg=(0, 18, 30))
 
-    # Lush Multi-Barbed Crimson Ostrich Plume (10 sweeping layered tapered feather fronds -> rich feathery silhouette!)
+    # Cohesive Sweeping Crimson Ostrich Plume (flat tapered feathery ribbon fronds curving harmoniously together — NO finger-like tubes!)
     plume_fronds = [
-        # Main sweeping upper ostrich fronds
-        ([(-0.072,  0.006, 1.744), (-0.145, 0.038, 1.825), (-0.232, 0.090, 1.845), (-0.305, 0.142, 1.790)], [(0.007, 0.016), (0.011, 0.036), (0.009, 0.032), (0.002, 0.008)]),
-        ([(-0.066,  0.022, 1.742), (-0.132, 0.072, 1.816), (-0.205, 0.136, 1.832), (-0.268, 0.194, 1.778)], [(0.006, 0.014), (0.010, 0.032), (0.008, 0.028), (0.002, 0.007)]),
-        ([(-0.080, -0.010, 1.740), (-0.165, 0.014, 1.802), (-0.250, 0.058, 1.810), (-0.312, 0.100, 1.756)], [(0.006, 0.014), (0.009, 0.028), (0.008, 0.024), (0.002, 0.006)]),
-        ([(-0.058,  0.032, 1.750), (-0.118, 0.085, 1.840), (-0.185, 0.148, 1.862), (-0.242, 0.204, 1.818)], [(0.005, 0.012), (0.009, 0.026), (0.007, 0.022), (0.002, 0.006)]),
-        # Secondary delicate curling wispy fronds breaking up silhouette!
-        ([(-0.076,  0.002, 1.748), (-0.155, 0.028, 1.842), (-0.242, 0.078, 1.868), (-0.295, 0.125, 1.828)], [(0.004, 0.010), (0.006, 0.022), (0.005, 0.018), (0.0015, 0.005)]),
-        ([(-0.070,  0.018, 1.736), (-0.148, 0.062, 1.792), (-0.228, 0.122, 1.795), (-0.285, 0.172, 1.742)], [(0.004, 0.011), (0.007, 0.024), (0.006, 0.020), (0.0015, 0.005)]),
-        ([(-0.086, -0.018, 1.736), (-0.172, -0.002, 1.786), (-0.255, 0.034, 1.788), (-0.310, 0.068, 1.735)], [(0.004, 0.010), (0.006, 0.020), (0.005, 0.016), (0.0015, 0.005)]),
-        ([(-0.062,  0.026, 1.746), (-0.125, 0.088, 1.824), (-0.188, 0.158, 1.825), (-0.236, 0.215, 1.770)], [(0.004, 0.010), (0.006, 0.021), (0.005, 0.017), (0.0015, 0.005)]),
-        ([(-0.074,  0.012, 1.746), (-0.138, 0.050, 1.834), (-0.210, 0.112, 1.855), (-0.268, 0.168, 1.815)], [(0.004, 0.010), (0.006, 0.022), (0.005, 0.018), (0.0015, 0.005)]),
-        ([(-0.082, -0.004, 1.742), (-0.160, 0.020, 1.814), (-0.238, 0.065, 1.824), (-0.296, 0.112, 1.772)], [(0.004, 0.010), (0.006, 0.020), (0.005, 0.016), (0.0015, 0.005)]),
+        # (path_pts, width_profile) — thin ribbon cross-section (thick=0.003..0.005, wide=0.018..0.044 -> tapered needle tip!)
+        ([(-0.072,  0.006, 1.744), (-0.145, 0.042, 1.825), (-0.228, 0.098, 1.842), (-0.305, 0.152, 1.782)], [(0.004, 0.016), (0.006, 0.044), (0.005, 0.036), (0.001, 0.003)]),
+        ([(-0.068,  0.020, 1.742), (-0.135, 0.068, 1.816), (-0.212, 0.130, 1.828), (-0.282, 0.188, 1.766)], [(0.004, 0.015), (0.006, 0.040), (0.004, 0.032), (0.001, 0.003)]),
+        ([(-0.078, -0.008, 1.740), (-0.158, 0.020, 1.808), (-0.242, 0.068, 1.815), (-0.312, 0.118, 1.752)], [(0.004, 0.014), (0.005, 0.036), (0.004, 0.028), (0.001, 0.003)]),
+        ([(-0.064,  0.028, 1.748), (-0.126, 0.080, 1.834), (-0.196, 0.144, 1.848), (-0.260, 0.200, 1.792)], [(0.003, 0.013), (0.005, 0.034), (0.004, 0.026), (0.001, 0.002)]),
+        ([(-0.074,  0.012, 1.746), (-0.142, 0.054, 1.828), (-0.218, 0.115, 1.840), (-0.288, 0.172, 1.778)], [(0.003, 0.012), (0.005, 0.032), (0.004, 0.024), (0.001, 0.002)]),
     ]
     for pts, rads in plume_fronds:
-        make_tube(bm, [tilt @ Vector(p) for p in pts], rads, segs=8, mat_idx=2, uv_layer=uv_layer, u_tile=1.0, v_tile=2.2)
+        make_tube(bm, [tilt @ Vector(p) for p in pts], rads, segs=8, mat_idx=2, uv_layer=uv_layer, u_tile=1.0, v_tile=2.0)
 
     return finalize_mesh("SM_PirateCaptain_TricornHat", bm, mats, col, subsurf_levels=0)
 
@@ -753,14 +755,14 @@ def build_greatcoat_and_garments(col):
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.verify()
 
-    # A) Unbuttoned Cream Linen Pirate Shirt (Open deep V-neck revealing chest skin at Z=1.24..1.44m!)
+    # A) Unbuttoned Cream Linen Pirate Shirt (cleanly clears recessed chest skin AND clears sash at waist!)
     shirt_levels = [
-        (0.89, 0.136, 0.102, 0.00),
-        (0.98, 0.138, 0.104, 0.00),
-        (1.10, 0.148, 0.112, 0.00),
-        (1.22, 0.164, 0.120, 0.02),
-        (1.33, 0.174, 0.122, 0.16),  # Open V-neck starts widening
-        (1.42, 0.120, 0.102, 0.34),  # Wide open collar around neck
+        (0.92, 0.144, 0.110, 0.00),
+        (1.01, 0.148, 0.115, 0.00),
+        (1.11, 0.156, 0.120, 0.00),
+        (1.22, 0.166, 0.124, 0.01),
+        (1.33, 0.176, 0.126, 0.10),  # Clean V-neck tucked snugly behind folded collar flaps (ZERO outer skin gap!)
+        (1.42, 0.158, 0.114, 0.18),  # Full shoulder-to-neck shirt coverage meeting folded collar cleanly
     ]
     n_sh = 22
     sh_rings = []
@@ -879,10 +881,10 @@ def build_greatcoat_and_garments(col):
         hem_nrms.append(nrm)
     add_filigree_ribbon(bm, hem_pts, hem_nrms, width=0.056, thickness=0.007, mat_idx=1, uv_layer=uv_layer, u_repeats=5.5)
 
-    # Collar Top Gold Trim Piping + 12 Ornate Tarnished Antique Brass Naval Coat Buttons!
+    # Collar Top Gold Trim Piping + 10 Ornate Tarnished Antique Brass Naval Coat Buttons (strictly down flat front panels!)
     make_tube(bm, outer_c[-1], [0.0055] * n_arc, segs=6, mat_idx=2, cap_start=True, cap_end=True)
     for side_idx in (2, n_arc - 3):
-        for r_btn in (3, 4, 6, 7, 8, 9):
+        for r_btn in (3, 4, 6, 7, 8):
             bp = outer_c[r_btn][side_idx]
             bn = Vector((bp.x, bp.y, 0.0)).normalized()
             add_sphere(bm, bp + bn * 0.008, (0.010, 0.006, 0.010), u_segs=10, v_segs=6, mat_idx=2,
@@ -921,10 +923,10 @@ def build_greatcoat_and_garments(col):
     add_filigree_ribbon(bm, cape_edge_pts, cape_edge_nrms, width=0.032, thickness=0.007, mat_idx=1, uv_layer=uv_layer, u_repeats=3.0)
     make_tube(bm, [p + Vector((0, 0, -0.003)) for p in cape_edge_pts], [0.006] * n_cap, segs=6, mat_idx=2)
 
-    # E) Relaxed Natural 20-deg A-Pose Greatcoat Sleeves + Sculpted Deltoid Shoulder Caps + Gold-Filigree Cuffs!
+    # E) Relaxed Natural 20-deg A-Pose Greatcoat Sleeves + Smooth Tailored Shoulders (tucked cleanly under capelet!)
     for sx in (-1, 1):
-        # Smooth anatomical rounded shoulder deltoid cap bridging coat torso -> sleeve!
-        add_sphere(bm, (sx * 0.185, 0.000, 1.392), (0.072, 0.078, 0.062), u_segs=14, v_segs=10, mat_idx=0)
+        # Smooth anatomical deltoid bridge tucked flush INSIDE capelet shoulder cap (NO lumpy balls sticking up!)
+        add_sphere(bm, (sx * 0.184, 0.000, 1.372), (0.062, 0.066, 0.052), u_segs=14, v_segs=10, mat_idx=0)
         # Exact natural arm chain: shoulder (±0.192, 0, 1.405) -> elbow (±0.282, 0.016, 1.135) -> wrist (±0.358, -0.012, 0.892)
         sh = Vector((sx * 0.185,  0.000, 1.395))
         el = Vector((sx * 0.282,  0.016, 1.135))
@@ -993,23 +995,28 @@ def build_sash_belts_boots(col):
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.verify()
 
-    # A) Multi-Folded Wrapped Crimson Waist Sash (Z=0.89..1.06m matching Front/Side/Back!)
+    # A) Multi-Folded Wrapped Crimson Waist Sash (worn UNDER greatcoat at back so ZERO red tears through coat back,
+    # while wrapping richly across the open front chest/waist & flowing into twin left-hip sash tails!)
     sash_rings = []
-    for k, (z, rx, ry) in enumerate([
-        (0.895, 0.178, 0.138),
-        (0.925, 0.190, 0.148),
-        (0.955, 0.184, 0.144),
-        (0.988, 0.192, 0.150),
-        (1.022, 0.186, 0.144),
-        (1.052, 0.175, 0.134),
+    for k, (z, rx_f, ry_f) in enumerate([
+        (0.895, 0.172, 0.138),
+        (0.925, 0.184, 0.146),
+        (0.955, 0.180, 0.144),
+        (0.986, 0.185, 0.148),
+        (1.016, 0.178, 0.142),
+        (1.042, 0.166, 0.130),
     ]):
         ring = []
         for s in range(28):
             th = math.tau * s / 28
-            fold = 0.0055 * math.sin(th * 4.0 + k * 1.4)
-            # Slight diagonal wrap tilt down toward left hip (+X)
-            z_tilt = z - 0.018 * math.cos(th)
-            ring.append(Vector((math.cos(th) * (rx + fold), math.sin(th) * (ry + fold), z_tilt)))
+            ct, st = math.cos(th), math.sin(th)
+            # In back (st > -0.15), tuck cleanly INSIDE the greatcoat inner lining (ry=0.110) so it NEVER z-fights coat back!
+            back_tuck = max(0.0, (st + 0.15) / 1.15)
+            rx = rx_f * (1.0 - 0.18 * back_tuck)
+            ry = ry_f * (1.0 - 0.25 * back_tuck)
+            fold = 0.0045 * math.sin(th * 4.0 + k * 1.4) * (1.0 - back_tuck)
+            z_tilt = z - 0.015 * ct
+            ring.append(Vector((ct * (rx + fold), st * (ry + fold), z_tilt)))
         sash_rings.append(ring)
     add_loft(bm, sash_rings, mat_idx=0, cap_start=True, cap_end=True, uv_layer=uv_layer, u_tile=2.5, v_tile=1.0)
 
@@ -1038,14 +1045,14 @@ def build_sash_belts_boots(col):
             tail_rings.append(ring)
         add_loft(bm, tail_rings, mat_idx=0, cap_start=True, cap_end=True, uv_layer=uv_layer, u_tile=1.0, v_tile=2.0)
 
-    # B) Wide Distressed Dark-Brown Leather Waist Belt + Heavy Antique Brass Buckle (Matches BELT inset!)
+    # B) Wide Distressed Dark-Brown Leather Waist Belt cleanly OUTSIDE greatcoat & sash (ZERO clipping in Back View!)
     belt_rings = [
-        [Vector((math.cos(math.tau * s / 28) * 0.194, math.sin(math.tau * s / 28) * 0.153, z)) for s in range(28)]
+        [Vector((math.cos(math.tau * s / 28) * 0.198, math.sin(math.tau * s / 28) * 0.158 + (0.008 if math.sin(math.tau * s / 28) > 0 else 0.0), z)) for s in range(28)]
         for z in (0.955, 0.985, 1.015)
     ]
     add_loft(bm, belt_rings, mat_idx=1, cap_start=True, cap_end=True, uv_layer=uv_layer, u_tile=4.0, v_tile=0.4)
     # Chunky rectangular antique brass waist buckle + prong + leather keeper
-    by, bz = -0.157, 0.985
+    by, bz = -0.161, 0.985
     add_rounded_box(bm, (0.0, by, bz + 0.034), (0.088, 0.015, 0.013), bevel_w=0.003, mat_idx=3)
     add_rounded_box(bm, (0.0, by, bz - 0.034), (0.088, 0.015, 0.013), bevel_w=0.003, mat_idx=3)
     add_rounded_box(bm, (-0.039, by, bz), (0.013, 0.015, 0.078), bevel_w=0.003, mat_idx=3)
@@ -1053,36 +1060,36 @@ def build_sash_belts_boots(col):
     add_rounded_box(bm, (0.0, by - 0.004, bz), (0.008, 0.012, 0.068), bevel_w=0.002, mat_idx=3)
     add_rounded_box(bm, (-0.062, by + 0.004, bz), (0.020, 0.018, 0.066), bevel_w=0.003, mat_idx=1)
 
-    # C) Diagonal Cross-Chest Leather Baldric (Right Shoulder -X Z=1.42 -> Left Hip +X Z=0.92!) + Mid-Chest Brass Buckle!
+    # C) Diagonal Cross-Chest Leather Baldric cleanly hugging shoulder & outside greatcoat (ZERO floating corner or back clipping!)
     n_bal = 36
     bal_rings = []
     for i in range(n_bal + 1):
         th = math.tau * i / n_bal
         u, v = math.cos(th), math.sin(th)
-        cx = -0.198 * u
-        cy = -0.152 * v
-        cz = 1.182 + 0.242 * u
-        out = Vector((cx / 0.20, cy / 0.15, 0.0)).normalized()
-        tan = Vector((0.198 * v, -0.152 * u, -0.242 * v)).normalized()
+        cx = (-0.174 if u > 0 else -0.208) * u
+        cy = -0.154 * v + (0.018 if v < 0 else 0.0)  # Extra back clearance over greatcoat + capelet!
+        cz = 1.174 + 0.222 * u
+        out = Vector((cx / 0.19, cy / 0.155, 0.0)).normalized()
+        tan = Vector((0.19 * v, -0.154 * u, -0.222 * v)).normalized()
         side = out.cross(tan).normalized()
         p = Vector((cx, cy, cz))
-        bal_rings.append([p - out * 0.005 - side * 0.028, p + out * 0.006 - side * 0.028,
-                          p + out * 0.006 + side * 0.028, p - out * 0.005 + side * 0.028])
+        bal_rings.append([p - out * 0.005 - side * 0.026, p + out * 0.007 - side * 0.026,
+                          p + out * 0.007 + side * 0.026, p - out * 0.005 + side * 0.026])
     add_loft(bm, bal_rings, mat_idx=1, cap_start=False, cap_end=False, uv_layer=uv_layer, u_tile=1.0, v_tile=5.0)
     # Hollow Antique Brass Baldric Chest Buckle (matching Front view!)
-    bpos = Vector((-0.012, -0.157, 1.202))
+    bpos = Vector((-0.012, -0.159, 1.192))
     bm_rot = rot_mat((0, -40, 0))
     for off, sz in [((0, 0, 0.026), (0.068, 0.014, 0.011)), ((0, 0, -0.026), (0.068, 0.014, 0.011)),
                     ((-0.029, 0, 0), (0.011, 0.014, 0.060)), ((0.029, 0, 0), (0.011, 0.014, 0.060)),
                     ((0, -0.003, 0), (0.007, 0.010, 0.052))]:
         add_rounded_box(bm, bpos + bm_rot @ Vector(off), sz, rot_deg=(0, -40, 0), bevel_w=0.002, mat_idx=3)
 
-    # Secondary lower diagonal hip sword-hanger strap (seen in Back view crossing right-hip down to left scabbard!)
+    # Secondary lower diagonal hip sword-hanger strap cleanly OUTSIDE back coat!
     hip_strap = [
-        Vector((-0.185, 0.06, 0.96)), Vector((-0.08, 0.152, 0.93)),
-        Vector((0.06, 0.155, 0.89)), Vector((0.185, 0.095, 0.86)), Vector((0.220, 0.015, 0.87))
+        Vector((-0.194, 0.065, 0.96)), Vector((-0.085, 0.172, 0.93)),
+        Vector((0.065, 0.176, 0.89)), Vector((0.192, 0.105, 0.86)), Vector((0.222, 0.015, 0.87))
     ]
-    make_tube(bm, hip_strap, [(0.006, 0.018)] * len(hip_strap), segs=8, mat_idx=1)
+    make_tube(bm, hip_strap, [(0.006, 0.018)] * len(hip_strap), segs=8, mat_idx=1, uv_layer=uv_layer)
 
     # D) Seamless Rugged Distressed Pirate Boots (ZERO ankle pinch, accordion slouch folds, thick stitched outsole & buckled strap!)
     for sx in (-1, 1):
@@ -1114,14 +1121,14 @@ def build_sash_belts_boots(col):
         thick_cuff = cuff_rings + [[Vector((bx + (p.x - bx) * 0.84, -0.010 + (p.y + 0.010) * 0.84, p.z)) for p in r] for r in reversed(cuff_rings)]
         add_loft(bm, thick_cuff, mat_idx=1, cap_start=False, cap_end=False, uv_layer=uv_layer, u_tile=2.0, v_tile=0.8)
 
-        # Sculpted Boot Foot, Thick Stitched Outsole, Stacked Heel & Rounded Worn Toe flush on Z=0.000m!
+        # Clean Contoured Boot Foot + Integrated Rounded Sole & Stacked Heel (ZERO protruding boxy blocks!)
         foot_slices = [
             ( 0.064, 0.000, 0.106, 0.048),  # Solid heel cup bridging cleanly into shaft
-            ( 0.012, 0.000, 0.114, 0.056),  # Full instep & stacked heel (ZERO ankle gap!)
-            (-0.040, 0.016, 0.096, 0.053),  # Sculpted arch waist under sole
-            (-0.102, 0.000, 0.076, 0.057),  # Ball of forefoot grounded at Z=0
-            (-0.174, 0.000, 0.060, 0.052),  # Worn toe box
-            (-0.220, 0.008, 0.044, 0.035),  # Rounded toe tip
+            ( 0.012, 0.000, 0.114, 0.055),  # Full instep & stacked heel (ZERO ankle gap!)
+            (-0.040, 0.016, 0.096, 0.052),  # Sculpted arch waist under sole
+            (-0.102, 0.000, 0.076, 0.056),  # Ball of forefoot grounded at Z=0
+            (-0.174, 0.000, 0.060, 0.051),  # Worn toe box
+            (-0.220, 0.008, 0.044, 0.034),  # Rounded toe tip
         ]
         f_rings = []
         for y, zb, zt, hw in foot_slices:
@@ -1135,13 +1142,9 @@ def build_sash_belts_boots(col):
             f_rings.append(ring)
         add_loft(bm, f_rings, mat_idx=2, cap_start=True, cap_end=True, uv_layer=uv_layer)
 
-        # Heavy Stitched Leather Welt Sole Rim & Stacked Heel Block (Z=0.000..0.022m)
-        add_rounded_box(bm, (bx,  0.028, 0.012), (0.092, 0.068, 0.024), bevel_w=0.004, mat_idx=1)
-        add_rounded_box(bm, (bx, -0.132, 0.009), (0.108, 0.146, 0.018), bevel_w=0.004, mat_idx=1)
-
         # Double Snug Leather Ankle Harness Strap + Antique Brass Outer Roller Buckle!
-        add_torus(bm, (bx, -0.010, 0.100), 0.058, 0.0085, rot_deg=(20, 0, 0), maj_segs=18, min_segs=6, mat_idx=1)
-        add_rounded_box(bm, (bx + sx * 0.057, -0.018, 0.102), (0.010, 0.028, 0.028), rot_deg=(18, 0, 0), bevel_w=0.0025, mat_idx=3)
+        add_torus(bm, (bx, -0.010, 0.100), 0.057, 0.0080, rot_deg=(20, 0, 0), maj_segs=18, min_segs=6, mat_idx=1)
+        add_rounded_box(bm, (bx + sx * 0.056, -0.018, 0.102), (0.009, 0.026, 0.026), rot_deg=(18, 0, 0), bevel_w=0.0025, mat_idx=3)
 
     return finalize_mesh("SM_PirateCaptain_SashBeltsBoots", bm, mats, col, subsurf_levels=0)
 
