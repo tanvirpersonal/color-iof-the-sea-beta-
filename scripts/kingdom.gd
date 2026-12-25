@@ -68,6 +68,13 @@ const CATALOG := {
 		"cost": {"wood": 12, "stone": 10, "iron": 8, "gold": 0},
 		"radius": 2.2, "shore": false, "hp": 280.0,
 	},
+	"barracks": {"name": "Barracks", "desc": "", "cost": {"wood": 0, "stone": 0, "iron": 0, "gold": 0}, "radius": 4.0, "shore": false, "hp": 200.0},
+	"storage": {"name": "Storage", "desc": "", "cost": {"wood": 0, "stone": 0, "iron": 0, "gold": 0}, "radius": 3.0, "shore": false, "hp": 200.0},
+	"farm": {"name": "Farm", "desc": "", "cost": {"wood": 0, "stone": 0, "iron": 0, "gold": 0}, "radius": 3.4, "shore": false, "hp": 200.0},
+	"market": {"name": "Market", "desc": "", "cost": {"wood": 0, "stone": 0, "iron": 0, "gold": 0}, "radius": 2.8, "shore": false, "hp": 200.0},
+	"windmill": {"name": "Windmill", "desc": "", "cost": {"wood": 0, "stone": 0, "iron": 0, "gold": 0}, "radius": 2.6, "shore": false, "hp": 200.0},
+	"stone_wall": {"name": "Stone Wall", "desc": "", "cost": {"wood": 0, "stone": 0, "iron": 0, "gold": 0}, "radius": 2.4, "shore": false, "hp": 200.0},
+	"decor": {"name": "Campfire", "desc": "", "cost": {"wood": 0, "stone": 0, "iron": 0, "gold": 0}, "radius": 1.4, "shore": false, "hp": 200.0},
 }
 
 const ORDER := [
@@ -359,39 +366,17 @@ func _populate_kingdom_on_node(island_node: Node3D, data: Dictionary, kd: Dictio
 		snode.position = lpos
 		snode.rotation.y = srot
 		kroot.add_child(snode)
+	if main._builder:
+		main._builder.clear_plants(island_node, structs)
 
 # ---------------- LIVE 3D ARCHITECT BUILD MODE & GHOST PREVIEW ----------------
 
-func enter_build_mode(type_id := "") -> void:
-	if not main._adventure.ashore or main._adventure.island.is_empty():
-		main._ui.say("Anchor and go ashore on an island to build your Kingdom!")
-		return
-	var isl: Dictionary = main._adventure.island
-	if String(isl.get("kind", "")) == "port":
-		main._ui.say("Port Haven is a neutral harbour — claim any wild island to build a Kingdom!")
-		return
-	if not is_claimed(isl.key):
-		open_kingdom_menu()
-		return
-	if type_id != "" and CATALOG.has(type_id):
-		selected_type = type_id
-	build_mode = true
-	move_view(main._player.global_position)
-	view_yaw = main._camera.yaw()
-	main._camera.spyglass = false
-	_rebuild_ghost()
-	var spec: Dictionary = CATALOG[selected_type]
-	main._ui.say("Drag to move  ·  Two fingers: turn, zoom, tilt" if main._ui.touch else
-		"Build Mode: %s (%s) — Space: Build · R: Rotate · B/Esc: Exit" % [String(spec.name), cost_text(spec.cost)])
+# The creative builder replaces the old cost-based mode
+func enter_build_mode(_type_id := "") -> void:
+	main._builder.open()
 
 func exit_build_mode() -> void:
-	if build_mode:
-		show_people(true)
-		(main._camera._camera as Camera3D).transform = Transform3D.IDENTITY
-	build_mode = false
-	if is_instance_valid(_ghost_holder):
-		_ghost_holder.queue_free()
-	_ghost_holder = null
+	main._builder.close()
 
 func _ground(x: float, z: float) -> float:
 	var isl: Dictionary = main._adventure.island
@@ -1220,4 +1205,8 @@ func _build_structure_mesh(stype: String, is_ghost: bool, _kstr: String, _world_
 			_add_part(root_n, MeshKit.cylinder(0.45, 0.52, 0.72, 8), _mat_stone, Vector3(1.15, 0.55, 0.2))
 			_add_part(root_n, MeshKit.box(Vector3(0.75, 0.32, 0.34)), _mat_iron, Vector3(1.15, 1.06, 0.2))
 			_add_part(root_n, MeshKit.cylinder(0.34, 0.28, 0.35, 8), _mat_glow, Vector3(1.15, 0.88, -0.85))
+
+		_:
+			PropKit.build(stype, root_n)
+
 	return root_n
