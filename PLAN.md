@@ -1,6 +1,6 @@
 # PLAN — Color of the Sea improvements
 
-**Progress: 73 of 73 done (100%)**
+**Progress: 74 of 74 done (100%)**
 
 | # | Task | File | Status |
 |---|---|---|---|
@@ -58,3 +58,4 @@
 | 71 | Creative build mode on any island | scripts/kingdom.gd | Done |
 | 72 | Creative build mode on any island | scripts/main.gd | Done |
 | 73 | Creative build mode on any island | scripts/touch.gd | Done |
+| 74 | Video splash, main menu and loading screen | assets/10_title/island_bay.ogv | Done |
