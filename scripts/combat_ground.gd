@@ -451,6 +451,8 @@ func _damage_raider(r: Dictionary, dmg: float, hit_pos: Vector3, knock: Vector3)
 			main._ui.say("%s felled! (+%d gold)" % [String(r.name), reward])
 
 func damage_player(amount: float, from_melee: bool, attacker := {}) -> void:
+	if Game.CREATIVE:
+		return  # enemies can be fought, but cannot hurt the captain
 	var g: Game = main._adventure.game
 	var final_dmg := amount
 	if from_melee and weapon == WEAPON_CUTLASS and blocking:
