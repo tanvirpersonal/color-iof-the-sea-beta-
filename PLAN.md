@@ -1,6 +1,6 @@
 # PLAN — Color of the Sea improvements
 
-**Progress: 81 of 81 done (100%)**
+**Progress: 82 of 82 done (100%)**
 
 | # | Task | File | Status |
 |---|---|---|---|
@@ -66,3 +66,4 @@
 | 79 | Draw walls with a finger, turn the build view by touch | scripts/kingdom.gd | Done |
 | 80 | Draw walls with a finger, turn the build view by touch | scripts/main.gd | Done |
 | 81 | Creative mode: free and unhurt | scripts/game.gd | Done |
+| 82 | Creative mode: free and unhurt | scripts/adventure.gd | Done |
